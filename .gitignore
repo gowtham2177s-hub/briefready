@@ -1,4 +1,5 @@
 .env
 .venv/
 *.db
+.secret_key
 __pycache__/

@@ -1,94 +1,686 @@
-import json, os, re, sqlite3, urllib.request
+import datetime, hashlib, hmac, json, os, re, secrets, time
+from datetime import timedelta
+from functools import wraps
 from pathlib import Path
-from flask import Flask, jsonify, request
+from flask import Flask, abort, g, jsonify, request, session
+from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 
 ROOT = Path(__file__).parent
-if (ROOT/'.env').exists():
-    for line in (ROOT/'.env').read_text(encoding='utf-8-sig').splitlines():
-        if '=' in line and not line.startswith('#'):
-            k, v = line.split('=', 1); os.environ.setdefault(k.strip(), v.strip())
+if (ROOT / '.env').exists():
+    for line in (ROOT / '.env').read_text(encoding='utf-8-sig').splitlines():
+        if '=' in line and not line.lstrip().startswith('#'):
+            k, v = line.split('=', 1)
+            os.environ.setdefault(k.strip(), v.strip())
 
-def norm(s): return ' '.join(str(s).lower().split())
+import ai, checks
+from store import Store
 
-def evidence_ok(quote, text):
-    """True only if the quote appears in the client's text on word boundaries."""
-    q = norm(quote)
-    return bool(q) and re.search(r'(?<!\w)' + re.escape(q) + r'(?!\w)', norm(text)) is not None
+MAX_TEXT = 5000
+SOURCES = {'message': 'Client Message', 'reply': 'Reply Merge', 'interview': 'Interview Answer', 'link': 'Client Link Answer'}
+DEMO = 'demo'
+SAMPLE = ('Build a modern website for our bakery and complete it quickly. We need Home, Menu and Contact pages with a contact form. '
+          'Use a brown and white colour scheme. Do not add login. We would like it within 2-4 weeks.')
 
-def gemini(prompt):
-    key, model = os.getenv('GEMINI_API_KEY'), os.getenv('GEMINI_MODEL')
-    if not key or not model: raise RuntimeError('Gemini is not configured in .env')
-    req = urllib.request.Request(
-        f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-        json.dumps({'contents': [{'parts': [{'text': prompt}]}],
-                    'generationConfig': {'responseMimeType': 'application/json'}}).encode(),
-        {'Content-Type': 'application/json', 'x-goog-api-key': key})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return json.loads(json.load(r)['candidates'][0]['content']['parts'][0]['text'])
+def default_db():
+    if os.getenv('DB_PATH'):
+        return os.environ['DB_PATH']
+    return Path(os.getenv('RAILWAY_VOLUME_MOUNT_PATH') or ROOT) / 'briefready.db'
 
-def create_app(db=ROOT/'briefready.db'):
+def secret_key(db):
+    if os.getenv('SECRET_KEY'):
+        return os.environ['SECRET_KEY']
+    path = Path(db).parent / '.secret_key'
+    if not path.exists():
+        path.write_text(secrets.token_hex(32))
+    return path.read_text().strip()
+
+def create_app(db=None):
+    db = db or default_db()
+    store = Store(db)
     app = Flask(__name__, static_folder='static')
-    def run(sql, args=()):
-        con = sqlite3.connect(db)
-        try:
-            with con:
-                cur = con.execute(sql, args); return cur.fetchall(), cur.lastrowid, cur.rowcount
-        finally: con.close()
-    run('CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, version INT, state TEXT, updated TEXT)')
-    run('CREATE TABLE IF NOT EXISTS versions(project_id INT, version INT, state TEXT, saved TEXT DEFAULT CURRENT_TIMESTAMP)')
-    def body():
-        d = request.get_json(silent=True); return d if isinstance(d, dict) else {}
+    hosted = bool(os.getenv('RAILWAY_ENVIRONMENT_ID') or os.getenv('RAILWAY_ENVIRONMENT_NAME'))
+    app.config.update(SECRET_KEY=secret_key(db), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+                      SESSION_COOKIE_SECURE=hosted or os.getenv('COOKIE_SECURE') == '1',
+                      PERMANENT_SESSION_LIFETIME=timedelta(days=7), MAX_CONTENT_LENGTH=256 * 1024)
+    if hosted:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    hits = {}
 
+    def limit(key, count, seconds):
+        now = time.time()
+        recent = [t for t in hits.get(key, []) if now - t < seconds]
+        if len(recent) >= count:
+            abort(429, 'Too many requests. Wait a little and try again.')
+        hits[key] = recent + [now]
+        if len(hits) > 5000:
+            hits.clear()
+
+    def body():
+        d = request.get_json(silent=True)
+        return d if isinstance(d, dict) else {}
+
+    def text_of(d, name='text'):
+        t = d.get(name)
+        if not isinstance(t, str) or not t.strip():
+            abort(400, 'Please enter some text first.')
+        if len(t) > MAX_TEXT:
+            abort(400, f'Text is too long. The limit is {MAX_TEXT} characters.')
+        return checks.clean(t, MAX_TEXT)
+
+    @app.before_request
+    def csrf():
+        # Client-link endpoints are authorised by the secret token in the URL and use no cookie.
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and not request.path.startswith('/api/c/'):
+            sent, real = request.headers.get('X-CSRF-Token', ''), session.get('csrf', '')
+            if not real or not hmac.compare_digest(sent.encode(), real.encode()):
+                abort(403, 'Your session expired. Reload the page.')
+
+    @app.after_request
+    def headers(r):
+        r.headers['X-Content-Type-Options'] = 'nosniff'
+        r.headers['X-Frame-Options'] = 'DENY'
+        r.headers['Referrer-Policy'] = 'no-referrer'
+        r.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+        if request.path.startswith('/api/'):
+            r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.errorhandler(HTTPException)
+    def http_error(e):
+        return jsonify(error=e.description), e.code
+
+    def signed_in(f):
+        @wraps(f)
+        def wrapper(*args, **kw):
+            user = store.one('SELECT * FROM users WHERE id=?', session.get('uid'))
+            if not user:
+                abort(401, 'Please sign in.')
+            g.user = user
+            return f(*args, **kw)
+        return wrapper
+
+    def owned(f):
+        """Ownership is checked on every project request. Others get 404, not a hint that it exists."""
+        @wraps(f)
+        @signed_in
+        def wrapper(pid, *args, **kw):
+            p = store.one('SELECT * FROM projects WHERE id=? AND owner_id=?', pid, g.user['id'])
+            if not p:
+                abort(404, 'Project not found.')
+            return f(p, *args, **kw)
+        return wrapper
+
+    def new_project(uid, name):
+        return store.insert('projects', owner_id=uid, name=name, version=1, state='{}', updated=stamp())
+
+    def stamp():
+        return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())
+
+    def message_of(pid):
+        row = store.one("SELECT text FROM answers WHERE project_id=? AND kind='message' ORDER BY id DESC LIMIT 1", pid)
+        return row['text'] if row else ''
+
+    def add_findings(pid, answer_id, kind, engine, findings):
+        """Everything enters the queue as pending. Exact repeats are skipped."""
+        seen = {(i['kind'], i['key'], checks.norm(i['label']), 'Excluded' in i['flags'])
+                for i in store.items(pid, 'pending', 'accepted', 'rejected')}
+        added = 0
+        for f in findings:
+            sig = (f['kind'], f['key'], checks.norm(f['label']), 'Excluded' in f['flags'])
+            if sig in seen:
+                continue
+            seen.add(sig)
+            added += 1
+            store.insert('queue_items', project_id=pid, answer_id=answer_id, kind=f['kind'], slot=f['slot'], key=f['key'],
+                         label=f['label'], original=None, quote=f['quote'], flags=json.dumps(f['flags']), question=f['question'],
+                         source=SOURCES[kind], engine=engine, status='pending', created=time.time())
+        return added
+
+    def ai_limit():
+        limit(f'ai-min:{g.user["id"]}', 8, 60)
+        limit(f'ai-day:{g.user["id"]}', 100, 86400)
+
+    def analyse(project, text):
+        """Gemini findings for unchanged text come from the cache."""
+        if not ai.configured():
+            raise ai.Unavailable('not configured')
+        digest = hashlib.sha256((os.getenv('GEMINI_MODEL', '') + '\0' + text).encode()).hexdigest()
+        cache = json.loads(project['ai_cache'] or '{}')
+        if digest in cache:
+            return cache[digest], True
+        ai_limit()
+        found = ai.extract(text)
+        cache = dict(list(cache.items())[-9:])
+        cache[digest] = found
+        store.run('UPDATE projects SET ai_cache=? WHERE id=?', json.dumps(cache), project['id'])
+        return found, False
+
+    def view(pid):
+        p = store.one('SELECT * FROM projects WHERE id=?', pid)
+        sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=? ORDER BY id', pid)}
+        items = store.items(pid, 'accepted', 'pending')
+        accepted = [i for i in items if i['status'] == 'accepted']
+        def shape(i):
+            a = sources.get(i['answer_id'], {})
+            if i['kind'] == 'contradiction':
+                clash = []
+            else:
+                clash = [o for o in accepted if o['id'] != i['id'] and checks.conflicts(i, o)]
+                if i['status'] == 'pending' and not clash:
+                    clash = [o for o in items if o['id'] != i['id'] and o['status'] == 'pending' and checks.conflicts(i, o)]
+            return {'id': i['id'], 'rid': f'R{i["id"]}', 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'], 'label': i['label'],
+                    'original': i['original'], 'quote': i['quote'], 'flags': i['flags'], 'question': i['question'],
+                    'src': i['source'], 'engine': i['engine'], 'st': a.get('text', ''), 'asked': a.get('question') or '',
+                    'cls': 'C' if i['kind'] == 'requirement' else 'U',
+                    'note': i['note'], 'clash': [{'id': o['id'], 'label': o['label'], 'status': o['status']} for o in clash]}
+        messages = [{'label': SOURCES[a['kind']] + (': ' + a['question'] if a['question'] else ''), 'text': a['text'],
+                     't': time.strftime('%d %b %H:%M UTC', time.gmtime(a['created']))}
+                    for a in sources.values() if a['kind'] != 'message']
+        hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
+                 'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
+                for n, h in enumerate(store.all('SELECT * FROM history WHERE project_id=? ORDER BY id', pid), 1)]
+        links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
+                  'count': len(json.loads(l['questions']))}
+                 for l in store.all('SELECT * FROM client_links WHERE project_id=? ORDER BY id DESC', pid)]
+        return {'id': pid, 'name': p['name'], 'version': p['version'], 'state': json.loads(p['state'] or '{}'),
+                'text': message_of(pid), 'accepted': [shape(i) for i in accepted],
+                'pending': [shape(i) for i in items if i['status'] == 'pending'],
+                'messages': messages, 'history': hist, 'links': links, **signoff_view(pid, items)}
+
+    # ---------- pages and session ----------
     @app.get('/')
-    def home(): return app.send_static_file('index.html')
+    def home():
+        return app.send_static_file('index.html')
 
     @app.get('/api/health')
-    def health(): return jsonify(ok=True, gemini=bool(os.getenv('GEMINI_API_KEY') and os.getenv('GEMINI_MODEL')))
+    def health():
+        return jsonify(ok=True, gemini=ai.configured())
 
-    @app.get('/api/projects/latest')
-    def latest():
-        rows = run('SELECT id,version,state FROM projects ORDER BY updated DESC, id DESC LIMIT 1')[0]
-        if not rows: return jsonify(project=None)
-        i, v, s = rows[0]; return jsonify(project={'id': i, 'version': v, 'state': json.loads(s)})
+    @app.get('/api/me')
+    def me():
+        session.setdefault('csrf', secrets.token_urlsafe(32))
+        user = store.one('SELECT username FROM users WHERE id=?', session.get('uid'))
+        demo = os.getenv('DEMO_PASSWORD')
+        return jsonify(user=user and user['username'], csrf=session['csrf'], gemini=ai.configured(),
+                       demo={'username': DEMO, 'password': demo} if demo else None)
+
+    def start_session(uid):
+        session.clear()
+        session.permanent = True
+        session['uid'], session['csrf'] = uid, secrets.token_urlsafe(32)
+        return jsonify(ok=True, csrf=session['csrf'])
+
+    @app.post('/api/register')
+    def register():
+        ip = request.remote_addr
+        limit(f'reg-try:{ip}', 30, 3600)
+        if len([t for t in hits.get(f'reg:{ip}', []) if time.time() - t < 3600]) >= 5:
+            abort(429, 'Too many new accounts from this network. Try again in an hour.')
+        d = body()
+        name, pw = str(d.get('username', '')).strip().lower(), d.get('password')
+        if not re.fullmatch(r'[a-z0-9_.@+-]{3,64}', name) or name == DEMO:
+            abort(400, 'Username: 3-64 characters, no spaces. Letters, numbers and . _ - @ + are allowed.')
+        if not isinstance(pw, str) or not 8 <= len(pw) <= 128:
+            abort(400, 'Password must be 8 to 128 characters.')
+        if store.one('SELECT 1 FROM users WHERE username=?', name):
+            abort(409, 'That username is taken.')
+        uid = store.insert('users', username=name, password=generate_password_hash(pw), created=time.time())
+        limit(f'reg:{ip}', 5, 3600)
+        return start_session(uid)
+
+    @app.post('/api/login')
+    def login():
+        d = body()
+        name, pw = str(d.get('username', '')).strip().lower()[:64], str(d.get('password', ''))[:128]
+        # Many judges may share the demo account, so its limit is looser.
+        limit(f'login:{request.remote_addr}:{name}', 30 if name == DEMO else 5, 300)
+        limit(f'login-ip:{request.remote_addr}', 60, 300)
+        user = store.one('SELECT * FROM users WHERE username=?', name)
+        if not user or not check_password_hash(user['password'], pw):
+            abort(401, 'Wrong username or password.')
+        return start_session(user['id'])
+
+    @app.post('/api/logout')
+    def logout():
+        session.clear()
+        return jsonify(ok=True)
+
+    # ---------- projects ----------
+    @app.get('/api/projects')
+    @signed_in
+    def projects():
+        return jsonify(projects=store.all('SELECT id,name,updated FROM projects WHERE owner_id=? ORDER BY updated DESC,id DESC', g.user['id']))
+
+    def name_of(d):
+        name = checks.clean(d.get('name'), 80)
+        if not name:
+            abort(400, 'A project name is required.')
+        return name
 
     @app.post('/api/projects')
+    @signed_in
     def create():
-        s = body().get('state')
-        if not isinstance(s, dict): return jsonify(error='state required'), 400
-        j = json.dumps(s)
-        pid = run("INSERT INTO projects(version,state,updated) VALUES(1,?,strftime('%Y-%m-%d %H:%M:%f','now'))", (j,))[1]
-        run('INSERT INTO versions(project_id,version,state) VALUES(?,1,?)', (pid, j))
-        return jsonify(id=pid, version=1), 201
+        if store.one('SELECT COUNT(*) n FROM projects WHERE owner_id=?', g.user['id'])['n'] >= 100:
+            abort(400, 'Project limit reached. Delete one first.')
+        return jsonify(view(new_project(g.user['id'], name_of(body())))), 201
 
-    @app.put('/api/projects/<int:pid>')
-    def save(pid):
-        d = body(); s, v = d.get('state'), d.get('version')
-        if not isinstance(s, dict) or not isinstance(v, int): return jsonify(error='state and version required'), 400
-        j = json.dumps(s)
-        n = run("UPDATE projects SET version=version+1,state=?,updated=strftime('%Y-%m-%d %H:%M:%f','now') WHERE id=? AND version=?", (j, pid, v))[2]
-        if not n: return jsonify(error='Changed elsewhere. Reload the page.'), 409
-        run('INSERT INTO versions(project_id,version,state) VALUES(?,?,?)', (pid, v+1, j))
-        return jsonify(id=pid, version=v+1)
+    @app.get('/api/projects/<int:pid>')
+    @owned
+    def read(p):
+        return jsonify(view(p['id']))
 
-    @app.post('/api/ai/<mode>')
-    def ai(mode):
-        d = body(); text = str(d.get('text', ''))[:8000]
-        if mode not in ('analyse', 'question') or not text.strip(): return jsonify(error='text required'), 400
+    @app.patch('/api/projects/<int:pid>')
+    @owned
+    def rename(p):
+        store.run('UPDATE projects SET name=?,updated=? WHERE id=?', name_of(body()), stamp(), p['id'])
+        return jsonify(view(p['id']))
+
+    @app.delete('/api/projects/<int:pid>')
+    @owned
+    def delete(p):
+        if body().get('confirm') is not True:
+            abort(400, 'Deletion must be confirmed.')
+        store.delete_project(p['id'])
+        return jsonify(ok=True)
+
+    @app.put('/api/projects/<int:pid>/state')
+    @owned
+    def save_state(p):
+        """Only presentation data. Requirements can change only through the approval queue."""
+        d = body()
+        s, v = d.get('state'), d.get('version')
+        if not isinstance(s, dict) or type(v) is not int:
+            abort(400, 'state and version required')
+        keep = {k: s[k] for k in ('edits', 'qs', 'iv', 'ticks', 'prompt') if k in s}
+        for k in ('edits', 'qs', 'iv', 'ticks'):
+            if k in keep and not isinstance(keep[k], dict):
+                abort(400, 'Bad state.')
+        if 'iv' in keep:
+            iv = keep['iv']
+            if not isinstance(iv.get('order', []), list) or not isinstance(iv.get('ans', {}), dict):
+                abort(400, 'Bad interview state.')
+            ok = re.compile(r'^[a-z_]{1,20}$')
+            ids = list(iv.get('order', [])) + list(iv.get('ans', {})) + [iv[k] for k in ('view', 'cat') if iv.get(k)]
+            if not all(isinstance(x, str) and ok.match(x) for x in ids):
+                abort(400, 'Bad interview state.')
+        j = json.dumps(keep)
+        if len(j) > 100_000:
+            abort(400, 'Project notes are too large.')
+        if not store.run('UPDATE projects SET version=version+1,state=?,updated=? WHERE id=? AND version=?', j, stamp(), p['id'], v):
+            abort(409, 'Changed in another tab. Reload the project.')
+        store.insert('versions', project_id=p['id'], version=v + 1, state=j)
+        store.run('DELETE FROM versions WHERE project_id=? AND version<=?', p['id'], v - 49)
+        return jsonify(version=v + 1)
+
+    # ---------- sources and AI ----------
+    @app.post('/api/projects/<int:pid>/sources')
+    @owned
+    def add_source(p):
+        d, pid = body(), p['id']
+        kind = d.get('kind')
+        if kind not in ('message', 'reply', 'interview'):
+            abort(400, 'Unknown source type.')
+        text = text_of(d)
+        question, qid = checks.clean(d.get('question'), 300), checks.clean(d.get('qid'), 30)
+        if kind == 'message' and message_of(pid) not in ('', text):
+            abort(409, 'This project already has a client message. Use Reply Merge, or create a new project.')
+        # The person's words are saved before any AI call, so they are never lost.
+        row = store.one('SELECT id FROM answers WHERE project_id=? AND kind=? AND text=? AND qid=?', pid, kind, text, qid)
+        aid = row['id'] if row else store.insert('answers', project_id=pid, kind=kind, question=question, qid=qid, text=text, created=time.time())
+        if not row:
+            store.log(pid, SOURCES[kind] + ' received', next_=text[:80], src=SOURCES[kind], status='Saved')
+        if qid:  # a changed interview answer withdraws the earlier, still-unapproved proposals
+            store.run("UPDATE queue_items SET status='superseded' WHERE project_id=? AND status='pending' AND answer_id IN "
+                      "(SELECT id FROM answers WHERE project_id=? AND qid=?)", pid, pid, qid)
+        note, engine, dropped, cached = '', 'gemini', 0, False
+        if kind == 'interview' and d.get('choice') is True:
+            engine = 'user'  # a ticked option needs no AI
+            found, dropped = checks.from_rules(d.get('candidates'), text, require_quote=False)
+        else:
+            try:
+                (found, dropped), cached = analyse(p, text)
+            except (ai.Unavailable, HTTPException) as e:
+                app.logger.warning('AI unavailable: %s', getattr(e, 'description', e))
+                engine = 'rules'
+                note = 'Rule-based (Gemini unavailable)'
+                found, dropped = checks.from_rules(d.get('candidates'), text)
+        if kind != 'message':
+            # An answer to one question must not raise "missing" for everything it did not mention.
+            found = [f for f in found if f['kind'] != 'missing']
+            slot = d.get('slot') if type(d.get('slot')) is int and 0 <= d['slot'] <= 15 else None
+            if not found and slot is not None:
+                found = [checks.from_answer(slot, text)]
+        if kind == 'interview':
+            for f in found:
+                f['quote'] = text
+        added = add_findings(pid, aid, kind, engine, found)
+        return jsonify(project=view(pid), added=added, dropped=dropped, note=note, cached=cached)
+
+    @app.post('/api/projects/<int:pid>/items/<int:iid>')
+    @owned
+    def decide(p, iid):
+        d, pid = body(), p['id']
+        action = d.get('action')
+        item = next((i for i in store.items(pid, 'pending', 'accepted') if i['id'] == iid), None)
+        if not item:
+            abort(404, 'Item not found.')
+        rid = f'R{iid}'
+        if action == 'edit':
+            label = text_of(d, 'label')[:400]
+            if item['status'] != 'pending':
+                abort(400, 'Only pending items can be edited.')
+            prefix = checks.SLOT_NAMES[item['slot']] + ': '
+            label = label if re.match(r'^[^:]{1,40}: ', label) else prefix + label
+            store.run('UPDATE queue_items SET label=?,original=COALESCE(original,label) WHERE id=?', label, iid)
+            store.log(pid, 'Proposal edited', item['label'], label, rid, item['source'], 'Edited by user')
+        elif action == 'reject':
+            store.run("UPDATE queue_items SET status='rejected',decided=? WHERE id=?", time.time(), iid)
+            store.log(pid, 'Change rejected', '—', item['label'], rid, item['source'], 'Rejected by user')
+        elif action == 'accept':
+            if item['status'] != 'pending':
+                abort(400, 'Already decided.')
+            clash = [o for o in store.items(pid, 'accepted') if checks.conflicts(item, o)]
+            if clash and d.get('replace') is not True:
+                return jsonify(error='This contradicts an approved item.', conflict=[o['label'] for o in clash]), 409
+            for o in clash:
+                store.run("UPDATE queue_items SET status='superseded',decided=? WHERE id=?", time.time(), o['id'])
+                store.log(pid, 'Approved item replaced', o['label'], item['label'], f'R{o["id"]}', item['source'], 'Replaced by user')
+            store.run("UPDATE queue_items SET status='accepted',decided=?,decided_by=? WHERE id=?", time.time(), g.user['username'], iid)
+            for old in (item['ref'] or '').split(','):  # the approved answer closes the vague wording it was asked about
+                if old:
+                    store.run("UPDATE queue_items SET status='superseded' WHERE id=? AND project_id=? AND kind='unclear'", int(old), pid)
+            store.log(pid, 'Change accepted', clash[0]['label'] if clash else '—', item['label'], rid, item['source'], 'Approved by user')
+        else:
+            abort(400, 'Unknown action.')
+        return jsonify(project=view(pid))
+
+    def approved(pid):
+        accepted = store.items(pid, 'accepted')
+        pending = store.items(pid, 'pending')
+        disputed = {i['slot'] for i in accepted if i['kind'] == 'contradiction'}
+        disputed |= {i['slot'] for i in pending if i['kind'] == 'contradiction' or any(checks.conflicts(i, o) for o in accepted)}
+        return accepted, disputed
+
+    @app.post('/api/projects/<int:pid>/prompt')
+    @owned
+    def prompt(p):
+        accepted, disputed = approved(p['id'])
+        text, note = checks.build_prompt(p['name'], accepted, disputed), ''
+        if body().get('ai') is True and any(i['kind'] == 'requirement' for i in accepted):
+            try:
+                if not ai.configured():
+                    raise ai.Unavailable('not configured')
+                ai_limit()
+                text = checks.apply_wording(text, ai.wording(accepted))
+                note = 'AI wording: review before use'
+            except (ai.Unavailable, HTTPException):
+                note = 'Rule-based (Gemini unavailable)'
+        return jsonify(prompt=text, note=note, trail=trail(p['id'], accepted))
+
+    @app.post('/api/projects/<int:pid>/question')
+    @owned
+    def next_question(p):
+        accepted, _ = approved(p['id'])
+        asked = [a['question'] for a in store.all("SELECT question FROM answers WHERE project_id=? AND question!=''", p['id'])]
+        context = {'message': message_of(p['id']), 'approved': [i['label'] for i in accepted], 'already_answered': asked}
+        if not ai.configured():
+            abort(503, 'Gemini is not configured. The built-in interview questions still work.')
+        ai_limit()
         try:
-            if mode == 'analyse':
-                out = gemini('Extract requirements from the client message. Never invent. Return JSON {"items":[{"description":"","quote":"exact words from message","status":"confirmed|unclear|missing|suggestion|contradiction"}]}\nMessage:\n' + text)
-                items = [i for i in out['items'] if isinstance(i, dict)]
-                for i in items:
-                    i['supported'] = evidence_ok(i.get('quote', ''), text)
-                    if i.get('status') == 'confirmed' and not i['supported']: i['status'] = 'needs review'
-                return jsonify(items=items)
-            out = gemini('Ask the single most important unanswered question about this software project. Do not repeat answered ones. Return JSON {"question":"","why":"","priority":"P1|P2|P3|P4","options":["","","",""]}\nContext:\n' + text)
-            if not out.get('question') or len(out.get('options', [])) != 4: raise ValueError('bad model output')
-            return jsonify(out)
-        except Exception as e:
-            app.logger.warning('Gemini failed: %s', type(e).__name__)
-            return jsonify(error='Gemini unavailable. The built-in rules still work; you can retry.', fallback=True), 503
+            return jsonify(ai.question(context))
+        except ai.Unavailable:
+            abort(503, 'Gemini unavailable. The built-in interview questions still work; you can retry.')
+
+    # ---------- client links ----------
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    @app.post('/api/projects/<int:pid>/links')
+    @owned
+    def make_link(p):
+        d = body()
+        qs = [{'slot': q['slot'], 'text': checks.clean(q.get('text'), 300)} for q in d.get('questions', [])[:10]
+              if isinstance(q, dict) and type(q.get('slot')) is int and 0 <= q['slot'] <= 15] if isinstance(d.get('questions'), list) else []
+        qs = [q for q in qs if q['text']]
+        open_items = store.items(p['id'], 'pending', 'accepted')
+        for q in qs:
+            for kind, (slot, _) in checks.VAGUE_KIND.items():
+                ids = checks.vague_items(open_items, kind)
+                if q['slot'] == slot and ids:
+                    q.update(type=kind, ref=','.join(map(str, ids)))
+        days = d.get('days', 7)
+        if not qs:
+            abort(400, 'Select at least one question.')
+        if days not in (1, 3, 7, 14):
+            abort(400, 'Expiry must be 1, 3, 7 or 14 days.')
+        token = secrets.token_urlsafe(32)
+        store.insert('client_links', project_id=p['id'], token_hash=digest(token), questions=json.dumps(qs),
+                     expires=time.time() + days * 86400, created=time.time())
+        store.log(p['id'], 'Client link created', next_=f'{len(qs)} question(s), {days} day(s)', src='Client link', status='Active')
+        return jsonify(path='/c/' + token, project=view(p['id'])), 201
+
+    @app.delete('/api/projects/<int:pid>/links/<int:lid>')
+    @owned
+    def revoke(p, lid):
+        if not store.run('UPDATE client_links SET revoked=1 WHERE id=? AND project_id=?', lid, p['id']):
+            abort(404, 'Link not found.')
+        store.log(p['id'], 'Client link revoked', src='Client link', status='Revoked')
+        return jsonify(project=view(p['id']))
+
+    def live_link(token):
+        limit(f'link:{request.remote_addr}', 60, 600)
+        link = store.one('SELECT * FROM client_links WHERE token_hash=? AND revoked=0 AND expires>?', digest(token), time.time())
+        if not link:
+            abort(404, 'This link is invalid, expired or revoked.')
+        return link
+
+    @app.get('/c/<token>')
+    def client_page(token):
+        return app.send_static_file('client.html')
+
+    @app.get('/api/c/<token>')
+    def client_read(token):
+        link = live_link(token)
+        p = store.one('SELECT name FROM projects WHERE id=?', link['project_id'])
+        qs = json.loads(link['questions'])
+        extra = {'types': [q.get('type', 'text') for q in qs]} if any('type' in q for q in qs) else {}
+        return jsonify(project=p['name'], questions=[q['text'] for q in qs], **extra)
+
+    @app.post('/api/c/<token>')
+    def client_answer(token):
+        link = live_link(token)
+        limit(f'answer:{link["id"]}', 10, 3600)
+        qs, answers, pid = json.loads(link['questions']), body().get('answers'), link['project_id']
+        if not isinstance(answers, list) or len(answers) != len(qs):
+            abort(400, 'Answers must be text of up to 1000 characters each.')
+        parsed = [read_answer(q, a) for q, a in zip(qs, answers)]  # validate all before saving any
+        if not any(parsed):
+            abort(400, 'Please answer at least one question.')
+        if store.one('SELECT COUNT(*) n FROM answers WHERE project_id=?', pid)['n'] > 300:
+            abort(429, 'This project cannot take more answers.')
+        for q, got in zip(qs, parsed):
+            if not got:
+                continue
+            a, found = got
+            aid = store.insert('answers', project_id=pid, kind='link', question=q['text'], qid='', text=a, created=time.time())
+            if add_findings(pid, aid, 'link', 'client', [found]) and q.get('ref') and found['kind'] == 'requirement':
+                store.run('UPDATE queue_items SET ref=? WHERE project_id=? AND answer_id=?', q['ref'], pid, aid)
+            store.log(pid, 'Client Link Answer received', next_=a[:80], src='Client Link Answer', status='Awaiting review')
+        return jsonify(ok=True)
+
+    def read_answer(q, a):
+        kind = q.get('type', 'text')
+        if a in ('', None):
+            return None
+        if kind == 'design' and isinstance(a, dict) and a.get('choice') in checks.PREVIEWS:
+            c = a['choice']
+            return f'Selected preview: {c}', checks.finding('requirement', 5, 'style',
+                f'Design Preferences: {c} style (client’s selection)', f'{c} preview', ['Selection'])
+        if kind == 'design' and isinstance(a, dict) and a.get('choice') == 'none':
+            a, kind = a.get('text'), 'text'
+        if kind == 'time' and isinstance(a, dict):
+            value = None
+            n, unit = a.get('amount'), a.get('unit')
+            if type(n) is int and 1 <= n <= 365 and unit in ('days', 'weeks', 'months'):
+                value = f'within {n} {unit}'
+            else:
+                try:
+                    day = datetime.date.fromisoformat(str(a.get('date')))
+                    if day >= datetime.date.today() - timedelta(days=1):
+                        value = f'by {day.isoformat()}'
+                except ValueError:
+                    pass
+            if value:
+                return value, checks.finding('requirement', 14, 'deadline', f'Deadline and Timeline: {value}', value)
+        if kind != 'text' or not isinstance(a, str) or len(a) > 1000:
+            abort(400, 'Choose a preview, give a date or duration, or type up to 1000 characters. We will not guess.')
+        a = checks.clean(a, 1000)
+        return (a, checks.from_answer(q['slot'], a)) if a else None
+
+    # ---------- proof trail and sign-off ----------
+    def utc(t):
+        return time.strftime('%d %b %Y %H:%M UTC', time.gmtime(t)) if t else 'not recorded'
+
+    def trail(pid, accepted):
+        sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=?', pid)}
+        out = []
+        for i in accepted:
+            if i['kind'] == 'requirement':
+                a = sources.get(i['answer_id'], {})
+                out.append({'text': checks.line_text(i), 'original': (a.get('text') if a.get('kind') == 'message' else message_of(pid)) or 'No original message',
+                            'question': a.get('question') or '', 'answer': a.get('text', '') if a.get('kind') != 'message' else '',
+                            'by': i['decided_by'] or 'not recorded', 'at': utc(i['decided'])})
+        return out
+
+    def agreed_lines(pid):
+        accepted, disputed = approved(pid)
+        return [{'id': i['id'], 'text': checks.line_text(i)} for i in accepted
+                if i['kind'] == 'requirement' and i['slot'] not in disputed], accepted, disputed
+
+    def signoff_view(pid, items):
+        rows = store.all('SELECT * FROM signoffs WHERE project_id=? ORDER BY id DESC', pid)
+        out = [{'id': s['id'], 'revoked': bool(s['revoked']), 'expired': s['expires'] < time.time(),
+                'signed': s['signed'] and utc(s['signed']), 'record': s['record'] and json.loads(s['record'])} for s in rows]
+        last = max((s for s in rows if s['signed']), key=lambda s: s['signed'], default=None)
+        changes = []
+        if last:
+            old = {l['id']: l['text'] for l in json.loads(last['record'])['lines']}
+            now = {i['id']: checks.line_text(i) for i in items if i['status'] == 'accepted' and i['kind'] == 'requirement'}
+            changes = [{'agreed': old.get(k, '—'), 'now': now.get(k, 'No longer approved')}
+                       for k in sorted(old.keys() | now.keys()) if old.get(k) != now.get(k)]
+            changes += [{'agreed': '—', 'now': i['label'] + ' (waiting for approval)'} for i in items
+                        if i['status'] == 'pending' and i['id'] not in old and i['created'] > last['signed']]
+        return {'signoffs': out, 'changes': changes}
+
+    @app.post('/api/projects/<int:pid>/signoffs')
+    @owned
+    def make_signoff(p):
+        days, pid = body().get('days', 7), p['id']
+        if days not in (1, 3, 7, 14):
+            abort(400, 'Expiry must be 1, 3, 7 or 14 days.')
+        lines, accepted, disputed = agreed_lines(pid)
+        if not lines:
+            abort(400, 'Approve at least one requirement first.')
+        unresolved = [i['label'] for i in accepted if i['kind'] != 'requirement']
+        unresolved += [f'{checks.SLOT_NAMES[s]}: conflicting information' for s in sorted(disputed)]
+        unresolved += sorted({f'{checks.SLOT_NAMES[i["slot"]]}: still under review' for i in store.items(pid, 'pending')})
+        token = secrets.token_urlsafe(32)
+        store.insert('signoffs', project_id=pid, token_hash=digest(token), lines=json.dumps(lines), open=json.dumps(unresolved),
+                     expires=time.time() + days * 86400, created=time.time())
+        store.log(pid, 'Sign-off link created', src='Sign-off', status='Active')
+        return jsonify(path='/s/' + token, project=view(pid)), 201
+
+    @app.delete('/api/projects/<int:pid>/signoffs/<int:sid>')
+    @owned
+    def revoke_signoff(p, sid):
+        if not store.run('UPDATE signoffs SET revoked=1 WHERE id=? AND project_id=?', sid, p['id']):
+            abort(404, 'Link not found.')
+        return jsonify(project=view(p['id']))
+
+    def live_signoff(token):
+        limit(f'link:{request.remote_addr}', 60, 600)
+        s = store.one('SELECT * FROM signoffs WHERE token_hash=? AND revoked=0 AND expires>?', digest(token), time.time())
+        if not s:
+            abort(404, 'This link is invalid, expired or revoked.')
+        return s
+
+    @app.get('/s/<token>')
+    def signoff_page(token):
+        return app.send_static_file('client.html')
+
+    @app.get('/api/c/s/<token>')
+    def signoff_read(token):
+        s = live_signoff(token)
+        name = store.one('SELECT name FROM projects WHERE id=?', s['project_id'])['name']
+        return jsonify(project=name, signed=s['signed'] and utc(s['signed']),
+                       lines=[l['text'] for l in json.loads(s['lines'])], open=json.loads(s['open']))
+
+    @app.post('/api/c/s/<token>')
+    def signoff_submit(token):
+        s, got = live_signoff(token), body().get('answers')
+        lines, pid = json.loads(s['lines']), s['project_id']
+        if not isinstance(got, list) or len(got) != len(lines) or not all(
+                isinstance(a, dict) and type(a.get('ok')) is bool and isinstance(a.get('comment', ''), str)
+                and len(a.get('comment', '')) <= 1000 for a in got):
+            abort(400, 'Mark every line Yes or No. Comments are limited to 1000 characters.')
+        done = [dict(l, ok=a['ok'], comment=checks.clean(a.get('comment'), 1000)) for l, a in zip(lines, got)]
+        now = time.time()
+        record = json.dumps({'date': utc(now), 'lines': done, 'open': json.loads(s['open'])})
+        if not store.run('UPDATE signoffs SET signed=?,record=? WHERE id=? AND signed IS NULL AND revoked=0', now, record, s['id']):
+            abort(409, 'This sign-off was already submitted.')
+        for l in done:
+            if l['ok']:
+                continue
+            note = 'Client said No at sign-off: ' + (l['comment'] or 'no comment')
+            if not store.run("UPDATE queue_items SET status='pending',note=?,created=? WHERE id=? AND project_id=? AND status='accepted'",
+                             note, now, l['id'], pid):
+                store.insert('queue_items', project_id=pid, kind='unclear', slot=0, key=f'signoff:{l["id"]}', label=l['text'],
+                             quote='', flags='[]', question='', source='Sign-off', engine='client', status='pending',
+                             note=note, created=now)
+        store.log(pid, 'Sign-off submitted', src='Sign-off', status='Recorded')
+        return jsonify(ok=True)
+
+    # ---------- demo ----------
+    def seed_demo(uid):
+        for p in store.all('SELECT id FROM projects WHERE owner_id=?', uid):
+            store.delete_project(p['id'])
+        pid = new_project(uid, 'Sample: bakery website')
+        aid = store.insert('answers', project_id=pid, kind='message', question='', qid='', text=SAMPLE, created=time.time())
+        f = checks.finding
+        rows = [f('requirement', 0, 'type', 'Project Type: Website', 'website'),
+                f('requirement', 3, 'page:home', 'Page: Home', 'Home'), f('requirement', 3, 'page:menu', 'Page: Menu', 'Menu'),
+                f('requirement', 3, 'page:contact', 'Page: Contact', 'Contact pages'),
+                f('requirement', 4, 'feat:contact form', 'Feature: contact form', 'contact form'),
+                f('requirement', 5, 'color', 'Colour scheme: brown and white', 'brown and white colour scheme'),
+                f('requirement', 10, 'feat:login', 'Feature: login', 'login', ['Excluded']),
+                f('requirement', 14, 'deadline', 'Timeline range: within 2-4 weeks', 'within 2-4 weeks')]
+        rows += checks.missed_vague([], SAMPLE)
+        add_findings(pid, aid, 'message', 'sample', rows)
+        for i in store.items(pid, 'pending')[:-1]:  # leave one pending so a judge can try approving
+            store.run("UPDATE queue_items SET status='accepted',decided=? WHERE id=?", time.time(), i['id'])
+        store.log(pid, 'Sample project loaded', src='Demo', status='Sample data')
+
+    password = os.getenv('DEMO_PASSWORD')
+    if password:
+        user = store.one('SELECT id FROM users WHERE username=?', DEMO)
+        hashed = generate_password_hash(password)
+        if user:
+            store.run('UPDATE users SET password=? WHERE id=?', hashed, user['id'])
+        else:
+            seed_demo(store.insert('users', username=DEMO, password=hashed, created=time.time()))
+
+    @app.post('/api/demo/reset')
+    @signed_in
+    def reset_demo():
+        if g.user['username'] != DEMO:
+            abort(403, 'Only the demo account can be reset.')
+        limit('demo-reset', 6, 60)
+        seed_demo(g.user['id'])
+        return jsonify(ok=True)
+
     return app
 
 if __name__ == '__main__':
-    create_app().run(host='127.0.0.1', port=5000)
+    create_app().run(host='127.0.0.1', port=int(os.getenv('PORT', 5000)))

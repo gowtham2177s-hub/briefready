@@ -1,14 +1,71 @@
 # BriefReady
-## Run (Windows, Python 3.10+)
-Double-click `run.bat`, then open http://127.0.0.1:5000.
-For Gemini, put GEMINI_API_KEY and GEMINI_MODEL in `.env` and restart.
+Turns vague client requests into evidence-backed project briefs. AI proposes, Python checks, you approve.
+
+## Try it
+1. Sign in with **Open the demo** (shown when `DEMO_PASSWORD` is set), or create an account.
+2. In **Approvals**, accept, edit or reject what was found.
+3. See **Project Brief** (with the deliverables checklist), then **Build Prompt**.
+4. **Client Link** sends chosen questions to a client; their answers return to Approvals.
+
+## Setup on Windows (PowerShell, Python 3.10+)
+```powershell
+cd BriefReady
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env            # set GEMINI_API_KEY, GEMINI_MODEL, DEMO_PASSWORD
+.\.venv\Scripts\python app.py
+```
+Open http://127.0.0.1:5000 (or double-click `run.bat`).
+
+## Deploy on Railway
+1. Attach a **volume** to the service (any mount path, such as `/data`). Without it, data is lost on each deploy.
+2. Set variables: `SECRET_KEY` (long random text), `DEMO_PASSWORD`, `GEMINI_API_KEY`, `GEMINI_MODEL`.
+3. Start command (also in `Procfile`): `gunicorn serve:app --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT`
+4. Keep one worker: rate limits are held in memory.
+
+The demo password is shown on the sign-in page on purpose. Never reuse a real password for it.
+
 ## Tests
-`python -m unittest discover tests`
-## Works
-Original rule-based modules; SQLite saving with version history and reload; Python evidence check on Gemini results; Gemini review and question buttons (fallback message if unavailable).
-## Limits
-- Real Gemini calls have not been tested.
-- Gemini review is read-only. Gemini interview answers need approval in Reply Merge, and only what the rules recognise becomes a requirement.
-- The built-in modules' evidence check still runs in the browser.
-- The server saves the whole project state, not separate requirement tables; no per-requirement API.
-- Only the latest project reopens. Single local user, no login.
+```powershell
+.\.venv\Scripts\python -m unittest discover -s tests -v
+```
+28 tests cover accounts, CSRF, project isolation, quote checks, rejected and pending exclusion, contradictions,
+link expiry and revocation, empty and very long input, and Gemini failure. Gemini is replaced by a stand-in.
+
+**Not tested:** real Gemini calls, Gunicorn, Railway, Windows, real phones, and browsers other than headless Chromium.
+
+## Changes in this round
+- Accounts, secure sessions, CSRF protection, login rate limit, per-user projects, demo account.
+- Server-side Gemini engine with one retry, timeout, cache, per-user rate limit and labelled rule-based fallback.
+- Approval queue with source labels, edit with original kept, and contradiction blocking.
+- Build prompt, expiring and revocable client links, saved deliverables checklist.
+- Fixes: data shared between visitors, stored script injection, false privacy note, negation spreading across
+  clauses, missed "2-4 weeks" ranges, missed conflicting dates, interview answers shown as client quotes.
+
+## Limitations
+- Existing single-user projects stay in the database but are not shown to any account.
+- A project has one client message. Analysing different text creates a new project; later replies go to Approvals.
+- Quote checks prove the words were said, not that the AI read them correctly. Review every item.
+- Contradictions are detected for single-value topics (deadline, budget, colour, type, objective, page count),
+  include-versus-exclude, and what Gemini reports. Other conflicts can be missed.
+- AI wording must cite approved items and may not add numbers, but it could still add detail. Review it.
+- Client link answers are queued as typed; they are not sent to Gemini.
+- No password reset or account deletion. Signing out clears this browser only.
+- The demo account is shared: judges see each other's changes. Use **Reset demo data**.
+- Rate limits reset when the server restarts.
+
+## AI tools used
+- Google Gemini: analysis inside the app.
+- Claude (Anthropic): wrote this round's changes and tests.
+- Earlier rounds: _add the tools you used_.
+
+## Code that existed before this round
+The rule-based extractor, guided interview, decision/readiness/risk views, editable brief, reply comparison,
+the original page design, a basic Flask and SQLite save API with a Gemini side panel, three tests and the Round 1 deck.
+
+## Two Readings, Proof Trail and Sign-off
+- **Client Link:** a vague design word shows three previews; a vague timing word asks for a date or duration. Answers wait in Approvals.
+- **Build Prompt:** generate, then click an instruction under Proof trail.
+- **Client Link > Client sign-off:** creates a one-time, expiring, revocable link. This is a confirmation record, not a legal signature.
+- Limits: deleting a project or resetting the demo deletes its records. Usernames that look like emails are not verified.
