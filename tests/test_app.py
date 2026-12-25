@@ -254,6 +254,31 @@ class Links(Base):
         self.send(self.c, 'delete', f'/api/projects/{self.pid}', confirm=True)
         self.assertEqual(self.anon.get(self.url).status_code, 404)
 
+    def test_estimator_state_and_file_extraction(self):
+        import io, zipfile
+        c = self.client('maya')
+        pid = self.project(c, 'Est')
+        r = self.send(c, 'put', f'/api/projects/{pid}/state', version=1, state={'est': {'currency': '$', 'rate': 50}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(c.get(f'/api/projects/{pid}').get_json()['state']['est'], {'currency': '$', 'rate': 50})
+        self.assertEqual(self.send(c, 'put', f'/api/projects/{pid}/state', version=2, state={'est': 'bad'}).status_code, 400)
+
+        r_txt = c.post('/api/extract-file', data={'file': (io.BytesIO(b'Need a website with blog'), 'brief.txt')},
+                       headers={'X-CSRF-Token': c.csrf}, content_type='multipart/form-data')
+        self.assertEqual((r_txt.status_code, r_txt.get_json()['text']), (200, 'Need a website with blog'))
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            z.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello brief</w:t></w:r></w:p></w:body></w:document>')
+        buf.seek(0)
+        r_docx = c.post('/api/extract-file', data={'file': (buf, 'spec.docx')},
+                        headers={'X-CSRF-Token': c.csrf}, content_type='multipart/form-data')
+        self.assertEqual((r_docx.status_code, r_docx.get_json()['text']), (200, 'Hello brief'))
+
+        r_bad = c.post('/api/extract-file', data={'file': (io.BytesIO(b'x'), 'bad.exe')},
+                       headers={'X-CSRF-Token': c.csrf}, content_type='multipart/form-data')
+        self.assertEqual(r_bad.status_code, 400)
+
 
 if __name__ == '__main__':
     unittest.main()

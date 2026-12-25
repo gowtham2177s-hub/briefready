@@ -91,3 +91,13 @@ class SignOff(Base):
         for _ in range(8):
             self.assertEqual(self.send(c, 'post', '/api/register', username='a b', password='password123').status_code, 400)
         self.assertEqual(self.send(c, 'post', '/api/register', username='asha@gmail.com', password='password123').status_code, 200)
+
+    def test_signer_details_and_receipt_recorded(self):
+        c, pid, url = self.setup_one()
+        n = len(self.app.test_client().get(url).get_json()['lines'])
+        r = self.app.test_client().post(url, json={'signer_name': 'Alex', 'signer_email': 'alex@test.com',
+                                                   'answers': [{'ok': True, 'comment': ''}] * n})
+        self.assertEqual(r.status_code, 200)
+        rec = r.get_json()['record']
+        self.assertEqual((rec['signer_name'], rec['signer_email']), ('Alex', 'alex@test.com'))
+        self.assertEqual(self.view(c, pid)['signoffs'][0]['record']['signer_name'], 'Alex')

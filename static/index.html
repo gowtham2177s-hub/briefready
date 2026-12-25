@@ -1,220 +1,681 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>BriefReady</title>
-<meta name="claude:search" content="BriefReady turns a pasted client request into a verified project brief. It labels points Confirmed, Unclear or Missing with quoted evidence, ranks what matters most, suggests prioritised client questions, and merges client replies after approval. Dark SaaS style; similar to a requirements checklist tool.">
-<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>
-:root{--bg:#0a0e1a;--card:#171f30;--tx:#f8fafc;--mu:#94a3b8;--bd:rgba(255,255,255,.12);--cy:#22d3ee;--gr:#10b981;--am:#f59e0b;--rd:#f43f5e;--sl:#94a3b8;--in:#0f1626;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f4f6fb;--card:#fff;--tx:#0f172a;--mu:#475569;--bd:rgba(0,0,0,.14);--cy:#0e7490;--gr:#047857;--am:#b45309;--rd:#be123c;--sl:#475569;--in:#f8fafc;color-scheme:light}}
-:root[data-theme="dark"]{--bg:#0a0e1a;--card:#171f30;--tx:#f8fafc;--mu:#94a3b8;--bd:rgba(255,255,255,.12);--cy:#22d3ee;--gr:#10b981;--am:#f59e0b;--rd:#f43f5e;--sl:#94a3b8;--in:#0f1626;color-scheme:dark}
-html{scroll-padding-top:env(safe-area-inset-top,0px);scroll-behavior:smooth}*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif}
-.w{max-width:1120px;margin:auto;padding:0 16px}header{border-bottom:1px solid var(--bd);position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
-header .w{display:flex;align-items:center;gap:18px;height:54px}.logo{font-weight:800;font-size:18px}.logo b{color:var(--cy)}nav{margin-left:auto;display:flex;gap:16px;font-size:13px}nav a{color:var(--mu);text-decoration:none}
-h1{font-size:clamp(28px,5vw,44px);line-height:1.1;margin:34px 0 10px}h2{font-size:18px;margin:0 0 8px}p{color:var(--mu);margin:0 0 12px}.gh{font-size:13px;margin:14px 0 6px;color:var(--cy);text-transform:uppercase;letter-spacing:.06em}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
-textarea,input{width:100%;background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:10px;font:inherit}textarea{min-height:110px;resize:vertical}
-button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--bd);background:transparent;color:var(--tx);padding:7px 13px;transition:.2s}button:hover{border-color:var(--cy)}button.p{background:var(--cy);color:#04222b;border-color:var(--cy);font-weight:700}
-:focus-visible{outline:2px solid var(--cy);outline-offset:2px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.sp{margin-left:auto}.sm{font-size:12px;color:var(--mu)}
-.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.steps b{color:var(--cy)}
-.ws{display:grid;grid-template-columns:250px 1fr 235px;gap:12px;margin:18px 0}@media(max-width:860px){.ws,.steps{grid-template-columns:1fr}}
-.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}.tabs button{padding:6px 11px;font-size:13px}.tabs .on{background:var(--cy);color:#04222b;border-color:var(--cy)}
-.b{display:inline-block;font-size:11px;font-weight:700;border:1px solid;border-radius:20px;padding:1px 9px;margin-right:6px}.C{color:var(--gr)}.U{color:var(--am)}.M,.NA{color:var(--sl)}.X{color:var(--rd)}
-.it{border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:8px}.q{font-style:italic;color:var(--mu);font-size:13px}mark{border-radius:3px;padding:0 2px;color:inherit}mark.C{background:rgba(16,185,129,.25)}mark.U{background:rgba(245,158,11,.3)}
-.bar{height:8px;background:var(--in);border-radius:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--cy)}
-[contenteditable]{white-space:pre-wrap;border:1px dashed var(--bd);border-radius:8px;padding:8px;min-height:36px}.ed{border-color:var(--cy)}
-.st{font-size:28px;font-weight:800;line-height:1.1}.tip{position:relative;cursor:help;margin-bottom:8px}.pop{display:none;position:absolute;right:0;top:100%;z-index:8;width:250px;background:var(--card);border:1px solid var(--cy);border-radius:10px;padding:10px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}.tip:hover .pop,.tip:focus .pop,.tip:focus-within .pop{display:block}.pop ul{margin:0;padding-left:16px}
-.opt{display:block;width:100%;text-align:left;margin-bottom:6px;padding:10px 12px}.opt.on{border-color:var(--cy);background:rgba(34,211,238,.12)}.row input{flex:1}
-#err{color:var(--rd);font-size:13px;min-height:18px}#toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--cy);color:#04222b;padding:8px 16px;border-radius:9px;font-weight:700;display:none;z-index:9;max-width:90%}
-footer{border-top:1px solid var(--bd);margin-top:30px;padding:16px 0;font-size:12px;color:var(--mu)}
-@media print{body *{visibility:hidden}.bd,.bd *{visibility:visible}.bd{position:absolute;left:0;top:0;width:100%}[contenteditable]{border:0}}
-[hidden]{display:none!important}select{font:inherit;background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:9px;padding:7px;max-width:100%}
-#busy{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}#busy div{background:var(--card);border:1px solid var(--cy);border-radius:12px;padding:18px 24px;font-weight:700}
-.auth{max-width:420px;margin:24px auto}.auth input{margin-bottom:8px}.ws>*,.it{min-width:0;overflow-wrap:anywhere}label.ck{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px}label.ck input{width:auto;margin-top:5px}
-@media(max-width:860px){.ws{grid-template-columns:minmax(0,1fr)}.ws>div:nth-child(2){order:-1}button,select{min-height:42px}}
-</style></head><body>
-<header><div class="w"><div class="logo">Brief<b>Ready</b></div><nav><a href="#priv">Privacy</a><span id="who"></span></nav></div></header>
-<main class="w">
-<h1>Stop guessing. Start building with clarity.</h1>
-<p>Paste a client request. BriefReady separates what is confirmed, what is unclear and what is missing, ranks what matters most, and quotes the client’s own words as evidence.</p>
-<section class="card auth" id="auth" hidden><h2>Sign in</h2><div id="demobox" hidden><p>Judging? Use the shared demo account. It holds sample data only, so do not enter real client details.</p><p class="sm" id="democred"></p><button class="p" id="demobtn">Open the demo</button><hr style="border-color:var(--bd);margin:14px 0"></div>
-<form id="authf"><input id="user" placeholder="Username" aria-label="Username" autocomplete="username" required><input id="pass" type="password" placeholder="Password (8 or more characters)" aria-label="Password" autocomplete="current-password" required><div class="row"><button class="p" type="submit">Sign in</button><button type="button" id="reg">Create account</button></div></form><p class="sm">New account: username of 3-64 characters with no spaces (an email is fine); password of 8 or more characters.</p><div id="autherr" role="alert" style="color:var(--rd)"></div></section>
-<section class="card" id="pbar" hidden style="margin-bottom:12px"><div class="row"><select id="plist" aria-label="Your projects"></select><button id="pnew">New project</button><button id="pren">Rename</button><button id="pdel">Delete</button><button id="preset" hidden>Reset demo data</button></div></section>
-<section class="card" id="try" hidden><h2>What did your client ask for?</h2>
-<textarea id="req" maxlength="5000" aria-label="Original client request" placeholder="Paste the original project request here…"></textarea>
-<div class="row" style="margin-top:8px"><button class="p" id="go">Analyse Request</button><button id="ex">Try an example</button><button id="clr">Clear</button><button id="iv0">Start with a guided interview</button><span class="sm sp" id="cnt">0 / 5000</span></div><div id="err" role="alert"></div></section>
-<section class="steps" id="how" hidden><div class="card"><b>01</b> Paste<br><span class="sm">The original message stays visible.</span></div><div class="card"><b>02</b> Extract<br><span class="sm">Deliverables, features, dates, exclusions, vague words.</span></div><div class="card"><b>03</b> Evidence-Lock<br><span class="sm">Every item needs a quote found in the source.</span></div><div class="card"><b>04</b> Brief<br><span class="sm">Ranked decisions, client questions, editable brief.</span></div></section>
-<section id="wsx" hidden></section>
-</main><div id="busy" hidden role="status"><div id="busymsg">Working…</div></div>
-<footer><div class="w" id="priv"><b>Privacy:</b> Your account name, a hashed password, your projects, client messages, replies, answers, approvals and history are stored on this app’s server until you delete the project. Client messages, replies and typed answers are <b>sent to Google Gemini</b> for analysis when AI is configured. A sign-in cookie is used, and an unsent draft stays in this browser until you sign out. Do not paste passwords or other secrets. AI and rules can be wrong, so review every item.</div></footer>
-<div id="toast" role="status"></div>
-<script>
-const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const R=(s,f='gi')=>new RegExp(s,f),MO='(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\b',NUM='(?:\\d+|one|two|three|four|five|six|seven|eight|ten)',COL='(?:blue|red|green|black|white|purple|orange|yellow|pink)';
-const CON=/\b(?:if|only if|unless|depending|provided)\b/i;
-const FEAT=[['login',10,'login|sign[- ]?in|user accounts?|authentication'],['online payment',11,'online payments?|payment gateway|payments?|checkout'],['product listings',4,'product listings?|product catalog(?:ue)?'],['shopping cart',4,'shopping cart|\\bcart\\b'],['admin panel',9,'admin (?:panel|dashboard)'],['search',4,'\\bsearch\\b'],['blog',4,'\\bblog\\b'],['contact form',4,'contact form'],['chat feature',4,'live chat|chatbot|chat bot'],['Google Maps',11,'google maps'],['newsletter',4,'newsletter']];
-const DL='\\b(?:(?:(?:within|in)\\s+)?\\d+\\s*(?:-|–|to)\\s*\\d+\\s+(?:days?|weeks?|months?)|(?:by|before|until|within|in|on|due)\\s+(?:the end of\\s+)?(?:next\\s+)?(?:'+MO+'(?:\\s+\\d{1,2})?|\\d+\\s+(?:days?|weeks?|months?))|deadline\\s+(?:is\\s+)?'+MO+'(?:\\s+\\d{1,2})?|(?:next|this|coming)\\s+(?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|within\\s+(?:a|an|one|two|three|\\d+)\\s+(?:day|week|month)s?|end of (?:the )?(?:week|month|year)|\\d{1,2}(?:st|nd|rd|th)?\\s+'+MO+'(?:\\s+\\d{4})?|'+MO+'\\s+\\d{1,2}(?:st|nd|rd|th)?)';
-const PATS=[['type',0,'Project type',R('\\b(?:e-?commerce|portfolio|landing page|mobile app|web ?app|website|web site|application|system)\\b'),1],
-['objective',1,'Objective',R('\\b(?:objective|goal|purpose|aim)\\b[^.;!?]*?\\b(?:is|are|will be|should be)\\b\\s+([^.;!?]+)'),1],
-['objective',1,'Objective',R('\\b(?:in order to|so that|to (?:sell|promote|showcase|manage|book|collect|generate|display|share|advertise|market|teach|track)\\b[^.;!?]*)'),1],
-['pagecount',3,'Page count',R('\\b'+NUM+'[- ]pages?\\b'),1],['page',3,'Page',R('\\b(?:home|about|contact|services|pricing|faq|gallery)\\b(?=[^.]*\\bpages?\\b)'),9],
-['color',5,'Colour scheme',R('\\b'+COL+'(?:\\s*(?:and|&|,)\\s*'+COL+')?\\s+colou?r(?:\\s+scheme)?'),1],
-['deadline',14,'Deadline',R(DL),3],['deadline',14,'Deadline',R('\\b(?:deadline|due date|delivery|launch|go[- ]live)\\b[^.;!?]*?\\b(?:is|by|on|in|will be|should be|to be)\\b\\s+([^.;!?]+)'),1],
-['budget',13,'Budget',R('(?:[$₹£€]\\s?\\d[\\d,.]*\\s?k?|\\b\\d[\\d,]*\\s?(?:usd|dollars|rupees|inr)\\b)'),1],['budget',13,'Budget',R('\\bbudget\\b[^.;!?]*?(?:\\bis\\b|\\bof\\b|\\baround\\b|\\babout\\b|\\bunder\\b|:)\\s*([^.;!?]+)'),1,m=>/\d/.test(m[1])],
-['resp',15,'Responsibility',R('\\b(?:i|we|you|client|the client)\\s+(?:will|shall|can|should)\\s+(?:provide|supply|write|handle|host)[^.;,]*'),1],
-['aud',2,'Audience',R('\\b(?:target audience|audience|users|customers|visitors)\\b[^.;!?]*?\\b(?:is|are|will be)\\b\\s+([^.;!?]+)'),1],['aud',2,'Audience',R('\\b(?:customers|students|clients|visitors|patients|members|audience)\\b'),1],
-['brand',6,'Branding',R('\\b(?:logo|branding|brand|font|typography)\\b'),1],['media',8,'Media',R('\\b(?:images?|photos?|videos?|graphics)\\b'),1],['content',7,'Content',R('\\b(?:content|copy|articles)\\b'),1],
-['plat',12,'Platform',R('\\b(?:react|wordpress|shopify|android|ios|php|python|node|wix|webflow|django|flask|angular|vue)\\b'),1]];
-const VG=[['\\b(?:modern|clean|simple|professional|attractive|beautiful|nice|user[- ]friendly)\\b|\\bsimilar to[^.,;]*',5],['\\b(?:quickly|asap|soon|fast|urgently|urgent)\\b|as soon as possible',14],['\\ball (?:the )?(?:necessary )?features\\b|\\beverything\\b|\\bwhatever\\b|decide[^.]{0,30}later',4],['\\b(?:affordable|cheap|low[- ]cost|reasonable)\\b',13]];
-const SL=['Project Objective','Target Audience','Pages and Sections','Features and Functionality','Design Preferences','Branding and Identity','Content and Copy','Media and Assets','User Roles and Permissions','Authentication and Security','Integrations and APIs','Platform and Technology','Budget','Deadline and Timeline','Responsibilities and Ownership'];
-const T=['What is the main goal of this project?','Who will use it (your target audience)?','Which pages or sections are needed, and roughly how many?','Which features must be included, and which are optional?','What design style do you prefer? Any example sites you like?','Do you have a logo, brand colours or fonts to use?','Who will provide the text and content?','Who will supply images, videos or other assets?','Who will use the system, and do different users need different permissions?','Do users need to sign up or log in?','Do you need payments, maps or other third-party services?','Do you have a preferred platform or technology?','What is your budget for this project?','What is your target delivery date?','Who is responsible for providing content, feedback and approvals?'];
-const BASE=[0,9,5,9,9,4,2,4,2,6,6,6,5,7,8,5],DEP=[[4,[1,3],'Features depend on the project goal and pages'],[13,[3,4],'A budget cannot be set until scope is known'],[14,[3,4],'The timeline depends on approved scope'],[12,[4],'Technology depends on the required functionality'],[10,[9],'Authentication depends on user roles'],[11,[4],'Integrations depend on the features']],IMP={3:[7,5,14,13],4:[3,7,14,13,11],9:[10,4,14,13],10:[9,4,14],11:[13,14,12],12:[4,14],13:[14],14:[13,15]};
-const EX=['Build a modern website for my company and complete it quickly.','Create a three-page portfolio website with Home, About and Contact pages. Use a blue and white colour scheme.','Create a website, but do not add login functionality.','Create an e-commerce website with product listings and online payment.'];
-let S=null,exi=0,RC=0;
-function intent(s){const x=s.trim();if(/^(?:can|could|would|will) you\b/i.test(x))return'Explicit';if(/\?\s*$/.test(x))return'Question';if(/\b(?:i think|maybe|perhaps|might be|could be useful|how about|suggest|consider)\b/i.test(x))return'Suggestion';if(/\b(?:might|may|possibly|could)\b/i.test(x))return'Possibility';if(/\b(?:prefer|ideally|nice to have|i like|would be nice)\b/i.test(x))return'Preference';return'Explicit';}
-function extract(t,src){const out=[],seen=new Set();
-const add=(key,slot,label,m)=>{const q=m[0].trim(),i=m.index;if(!q||!t.includes(q))return;const st=t.slice(0,i).search(/[^.!?]*$/),pre=t.slice(st,i),en=t.slice(i).search(/[.!?]/),sn=t.slice(st,en<0?t.length:i+en),multi=key==='deadline'||key==='budget',id=key+'@'+src+(multi?':'+i:'');if(seen.has(id)||(multi&&out.some(o=>o.key===key&&i<o.end&&i+q.length>o.at)))return;seen.add(id);const f=[];if(/\b(?:no|not|without|never|don'?t|do not)\b[^.;!?]*$/i.test(pre.split(/\b(?:but|however|although|though|instead)\b|\b(?:i|we)\s+(?:want|need|would like)\b/i).pop()))f.push('Excluded');if(CON.test(sn))f.push('Conditional');const nt=intent(sn),soft=['Suggestion','Possibility','Question','Preference'].includes(nt);if(soft)f.push(nt);if(key==='deadline'&&/\d+\s*(?:-|–|to)\s*\d+\s+(?:day|week|month)/i.test(q))label=label.replace(/^Deadline:/,'Timeline range:');out.push({at:i,end:i+q.length,id,key,slot,label,quote:q,cls:soft?'U':'C',flags:f,src,st:t,rid:'R'+(++RC),ver:[{v:1,quote:q,src,t:new Date().toLocaleTimeString()}],intent:nt});};
-PATS.forEach(([k,s,l,re,mx,ok])=>{let n=0;for(const m of t.matchAll(re)){if(ok&&!ok(m))continue;if(k==='type')for(let z=0;z<2;z++){const mm=t.slice(0,m.index).match(/([a-z][a-z-]{2,})(\s+)$/i);if(mm&&!STOP.test(mm[1])&&!/page/i.test(mm[1])){m[0]=mm[1]+mm[2]+m[0];m.index-=mm[1].length+mm[2].length;}else break;}add(k==='page'?'page:'+m[0].toLowerCase():k,s,l+': '+(m[1]||m[0]).trim(),m);if(++n>=mx)break;}});
-FEAT.forEach(([nm,s,p])=>{const m=R(p).exec(t);if(m)add('feat:'+nm,s,'Feature: '+nm,m);});
-VG.forEach(([p,s])=>{for(const m of t.matchAll(R(p))){const q=m[0].trim(),id='vague:'+q.toLowerCase()+'@'+src;if(seen.has(id))continue;seen.add(id);out.push({id,key:'vague:'+q.toLowerCase(),slot:s,label:'Vague term: “'+q+'”',quote:q,cls:'U',flags:[],src,st:t,rid:'R'+(++RC),ver:[{v:1,quote:q,src,t:new Date().toLocaleTimeString()}]});}});return out;}
-function direct(t,n){const k={1:'objective',3:'pagecount',5:'color',13:'budget',14:'deadline'}[n]||'ans:'+n,unsure=/^(?:i )?(?:don'?t know|not sure|tbd|later|no idea|decide later)\b/i.test(t),vg=VG.some(([p])=>R(p).test(t)),nt=intent(t),soft=unsure||vg||['Suggestion','Possibility','Question','Preference'].includes(nt);return{id:k+'@reply',key:soft?'vague:'+t.toLowerCase().slice(0,40):k,slot:n,label:SL[n-1]+': '+t,quote:t,cls:soft?'U':'C',flags:[],src:'reply',st:t,rid:'R'+(++RC),ver:[{v:1,quote:t,src:'reply',t:new Date().toLocaleTimeString()}],intent:soft?(unsure?'Unclear Intent':vg?'Explicit':nt):'Explicit'};}
-const verify=i=>i.st.replace(/\s+/g,' ').toLowerCase().includes(i.quote.replace(/\s+/g,' ').toLowerCase());
-const app=()=>/shop|commerce|\bapp\b|application|system|dashboard|store|platform|portal/i.test(S.text)||S.items.some(i=>['feat:login','feat:online payment','feat:admin panel'].includes(i.key)&&i.cls==='C'&&!i.flags.includes('Excluded'));
-function slots(){const A=app();return SL.map((name,k)=>{const n=k+1,its=S.items.filter(i=>i.slot===n),c=its.filter(i=>i.cls==='C'&&verify(i)),u=its.filter(i=>i.cls==='U');let s=c.length?'Settled':u.length?'Needs Clarification':'Missing';if(n===1&&!c.length&&!u.length&&S.items.some(i=>i.key==='type'))s='Needs Clarification';if(s==='Missing'&&!A&&[9,10,11].includes(n))s='Not Applicable';let sc=BASE[n];if(A){if(n===10)sc=8;if(n===11)sc=9;if(n===9)sc=7;if(n===12)sc=7;}else{if(n===12)sc=3;if(n===2)sc=4;}return{n,name,status:s,c,u,sc,tier:sc>=8?'Critical':sc>=5?'Important':'Optional'};});}
-const bySc=(a,b)=>b.sc-a.sc||a.n-b.n,rel=sl=>sl.filter(s=>s.status!=='Not Applicable'&&!(s.tier==='Optional'&&s.status==='Missing'));
-function risk(){const sl=slots(),m=rel(sl).filter(s=>s.status==='Missing'||s.status==='Needs Clarification'),f=[],a=(w,t,why,act)=>f.push({w,t,why,act});
-if(sl[13].status==='Missing')a(2,'No deadline specified','The delivery timeline has not been established.','Ask for a target launch date before confirming the schedule.');
-if(sl[13].status==='Needs Clarification')a(3,'Urgency without a timeline','Words like “quickly” or “ASAP” give no usable date.','Agree a concrete date before estimating.');
-if(sl[12].status==='Missing')a(2,'No budget stated','Cost expectations are unknown.','Confirm a budget range before quoting.');
-if(sl[2].status!=='Settled'&&sl[3].status!=='Settled')a(3,'Vague scope','The request names no pages or features.','Confirm essential pages and features before estimating effort.');
-if(S.items.filter(i=>i.cls==='U').length>=2)a(1,'Several vague terms','Subjective words can be read differently by each side.','Ask for examples or measurable criteria.');
-if(S.pending.some(p=>p.type==='Contradiction'))a(3,'Unresolved contradiction','A reply conflicts with accepted information.','Review the conflict in Approvals.');
-if(S.items.some(i=>i.flags.includes('Conditional')))a(1,'Conditional requirement','Some scope depends on an unmet condition.','Confirm whether the condition is met.');
-if(m.length>=8)a(2,'Many open decisions',m.length+' relevant decisions are not settled.','Work through the question list first.');
-const tot=f.reduce((x,y)=>x+y.w,0);return{f,tot,lvl:tot>=8?'High':tot>=4?'Medium':'Low'};}
-function cov(){const all=slots(),sl=rel(all);let sum=0,aw=0;sl.forEach(s=>{const pend=s.status!=='Settled'&&S.pending.some(p=>p.r.slot===s.n&&p.r.cls==='C');if(s.status==='Settled')sum+=1;else if(pend){sum+=.5;aw++;}else if(s.status==='Needs Clarification')sum+=.25;});return{rel:sl.length,sum,aw,pct:sl.length?Math.round(sum/sl.length*100):0,done:sl.filter(s=>s.status==='Settled').length,unc:sl.filter(s=>s.status==='Needs Clarification').length,mis:sl.filter(s=>s.status==='Missing').length};}
-function gate(){const sl=slots(),c=cov(),ns=n=>sl[n-1].status,b=[],w=[];if(ns(3)!=='Settled'&&ns(4)!=='Settled')b.push('Core scope: no pages or features are confirmed');if(ns(14)!=='Settled')b.push('Timeline: no confirmed deadline');if(app()&&/commerce|shop|store|payment/i.test(S.text)&&ns(11)!=='Settled')b.push('Integrations: payment or third-party decisions are open');if(S.pending.some(p=>p.type==='Contradiction'))b.push('A contradiction is waiting for review');if(S.items.some(i=>i.flags.includes('Conditional')))b.push('A requirement is conditional and unconfirmed');if(ns(1)!=='Settled')w.push('Project objective is not stated');if(ns(13)!=='Settled')w.push('Budget is not confirmed');if(ns(15)!=='Settled'&&sl[14].tier!=='Optional')w.push('Responsibilities are not defined');return{b,w,status:b.length?(b.length>=2||c.pct<50?'Not Ready':'Almost Ready'):(c.pct>=60?'Ready to Build':'Almost Ready')};}
-function qlist(){return rel(slots()).filter(s=>s.status==='Missing'||s.status==='Needs Clarification').sort(bySc).map(s=>({n:s.n,p:s.tier==='Critical'?1:s.tier==='Important'?2:3,tier:s.tier,q:(s.u.length?'You wrote “'+s.u[0].quote+'”. ':'')+T[s.n-1],slot:s.name})).slice(0,10);}
-const qt=q=>(S.qs[q.n]&&S.qs[q.n].text)||q.q;
-const cap=s=>s.charAt(0).toUpperCase()+s.slice(1),nm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
-function fmt(i){const v=i.label.replace(/^[^:]+: /,'');return '• '+cap(v)+(nm(v)===nm(i.quote)?'':' (“'+i.quote+'”)')+(i.flags.length?' ['+i.flags.join(', ')+']':'');}
-function briefDefs(){const tbc='To be confirmed',sl=slots(),C=i=>i.cls==='C',it=f=>S.items.filter(f),L=a=>a.length?a.map(fmt).join('\n'):tbc,sc=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>sc(y)-sc(x));
-const inc=it(i=>i.key.startsWith('feat:')&&!i.flags.includes('Excluded')&&C(i)),exc=it(i=>i.key.startsWith('feat:')&&i.flags.includes('Excluded')),del=it(i=>C(i)&&i.slot===3),ty=it(i=>i.key==='type'),ob=it(i=>i.key==='objective'&&C(i)),op=sl.filter(s=>rel(sl).includes(s)&&s.status!=='Settled').sort(bySc),as=it(i=>i.cls==='U'&&i.intent&&i.intent!=='Explicit'),opt=(t,a)=>a.length?[[t,L(a)]]:[];
-return[['Project Overview',ty.length?ty.map(i=>cap(i.label.replace(/^[^:]+: /,''))).join(', '):tbc],['Project Objective',L(ob)],['Scope and Deliverables',L(del)],['Confirmed Features',L(inc)+(exc.length?'\nExcluded:\n'+L(exc):'')],['Timeline',L(it(i=>i.key==='deadline'&&C(i)))],['Budget',L(it(i=>i.key==='budget'&&C(i)))],
-...opt('Technical Requirements',srt(it(i=>(i.slot===12||i.slot===11)&&C(i)))),...opt('Responsibilities',it(i=>i.key==='resp')),...opt('Design Requirements',it(i=>i.slot===5&&C(i))),...opt('Target Audience',it(i=>i.slot===2&&C(i))),
-['Outstanding Decisions',op.length?op.map(s=>'• '+s.name+' ('+s.status+', '+s.tier+')').join('\n'):'None'],...(as.length?[['Assumptions Requiring Approval',as.map(i=>'• '+i.label+' ('+i.intent+', needs client confirmation)').join('\n')]]:[]),['Potential Risks',risk().f.map(f=>'• '+f.t+': '+f.why).join('\n')||'None identified'],['Definition of Done (proposed, not client-approved)',del.length||inc.length?[...del,...inc].map(i=>'☐ '+cap(i.label.replace(/^[^:]+: /,''))).join('\n'):tbc],['Project Readiness Status',gate().status+' · coverage '+cov().pct+'%']];}
-const briefText=()=>'PROJECT BRIEF (generated by BriefReady)\n\n'+briefDefs().map(([h,b],i)=>(i+1)+'. '+h+'\n'+(S.edits[h]!=null?S.edits[h]:b)).join('\n\n');
-function hl(t){const r=[];S.items.filter(i=>i.st===t).forEach(i=>{const p=t.indexOf(i.quote);if(p>=0)r.push([p,p+i.quote.length,i.cls]);});r.sort((a,b)=>a[0]-b[0]);let o='',c=0;r.forEach(([a,b,k])=>{if(a<c)return;o+=esc(t.slice(c,a))+`<mark class="${k}">${esc(t.slice(a,b))}</mark>`;c=b;});return o+esc(t.slice(c));}
-const bg=(c,t)=>`<span class="b ${c}">${t}</span>`;
-function deps(){const sl=slots(),o=DEP.map(([n,d,why])=>{const s=sl[n-1];if(s.status==='Settled'||s.status==='Not Applicable')return'';const b=d.filter(x=>!['Settled','Not Applicable'].includes(sl[x-1].status));return b.length?`<div class="it sm"><b>${SL[n-1]}</b> is blocked by ${b.map(x=>SL[x-1]).join(', ')}.<br>${why}.</div>`:'';}).join('');return o||'<p class="sm">No blocked decisions.</p>';}
-const impact=c=>{const a=(IMP[c.r.slot]||[]).map(n=>SL[n-1]);return a.length?`<div class="sm"><b>Affected decisions:</b> ${a.join(', ')}. Timeline and budget may need review. No cost or date estimates are made.</div>`:'';};
-function ev(type,prev,next,rid,src,status){S.hist.push({id:'E'+(S.hist.length+1),type,prev,next,rid,src,status,t:new Date().toLocaleString()});}
-function readiness(){const c=cov(),g=gate();return`<div class="card"><h2>Build-Ready Gate: <span class="${g.status==='Ready to Build'?'C':g.status==='Almost Ready'?'U':'X'}">${g.status}</span></h2>${g.b.length?'<b>Blockers</b>'+g.b.map(x=>`<div class="sm X">✗ ${esc(x)}</div>`).join(''):'<div class="sm C">No critical blockers.</div>'}${g.w.length?'<br><b>Still to confirm</b>'+g.w.map(x=>`<div class="sm">• ${esc(x)}</div>`).join(''):''}</div><br><div class="card"><h2>Information coverage: ${c.pct}%</h2><div class="bar"><i style="width:${c.pct}%"></i></div><p class="sm">Relevant decisions: ${c.rel} · Completed: ${c.done} · Unclear: ${c.unc} · Missing: ${c.mis} · Awaiting approval: ${c.aw}</p><p class="sm">Weights: settled 1.0, awaiting approval 0.5, unclear 0.25, missing 0. Coverage = ${c.sum} ÷ ${c.rel} × 100. Optional decisions that are still missing are not counted. Readiness also needs zero critical blockers.</p></div>`;}
-const tip=(n,cls,lab,list)=>`<div class="tip" tabindex="0"><div class="st ${cls}">${n}</div><div class="sm">${lab} (hover for list)</div><div class="pop"><b>${lab}</b>${list.length?'<ul>'+list.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<div>None yet</div>'}</div></div>`;
-const msg=(h,t,f)=>`<div style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--bd)"><b class="sm">${esc(h)}</b><div style="white-space:pre-wrap">${hl(t)}</div><div class="sm">${f}</div></div>`;
-const STOP=/^(a|an|the|my|our|your|new|to|for|and|with|of|in|on|build|create|make|develop|design|need|want|please|modern|simple|clean|professional|attractive|beautiful|nice|quick|quickly|fast|complete|good|great|full|basic|small|big|large|one|two|three|four|five|six|ten|any|some|that|this|is|be|it|also|just|like|have|add|using|use|web|mobile)$/i;
-const CATN={0:'Project',1:'Objective',2:'Audience',3:'Pages',4:'Features',5:'Design',6:'Branding',7:'Content',8:'Media',9:'User roles',10:'Login / accounts',11:'Integrations',12:'Platform',13:'Budget',14:'Deadline',15:'Responsibilities'};
-function keyPts(){const sl=slots(),g={};S.items.filter(i=>i.cls==='C'&&verify(i)&&!i.flags.includes('Excluded')).forEach(i=>{let v=i.label.replace(/^[^:]+: /,'').replace(/[.,;:]+$/,'');if(i.key==='pagecount')v=v.replace(/[- ]?pages?$/i,'')+' pages';if(i.slot<2)v=cap(v);if(i.slot===0&&!/\b(website|web site|app|application|system)\b/i.test(v)&&/web ?site/i.test(S.text))v+=' website';if(i.flags.includes('Conditional'))v+=' (conditional)';(g[i.slot]=g[i.slot]||[]).push(v);});
-const main=Object.keys(g).sort((a,b)=>(b==0?10:sl[b-1].sc)-(a==0?10:sl[a-1].sc)).map(s=>CATN[s]+': '+g[s].join(', ')),ex=S.items.filter(i=>i.flags.includes('Excluded')).map(i=>i.label.replace(/^[^:]+: /,'')),sug=S.items.filter(i=>i.cls==='U'&&i.intent&&i.intent!=='Explicit').map(i=>i.label.replace(/^[^:]+: /,'')),open=rel(sl).filter(s=>(s.status==='Missing'||s.status==='Needs Clarification')&&s.tier!=='Optional').sort(bySc).map(s=>s.name);
-return{main,ex,sug,open,plain:main.map(x=>'- '+x).concat(ex.length?['- Do not include: '+ex.join(', ')]:[]).join('\n')};}
-function aiTab(){const k=keyPts(),all=k.main.concat(k.ex.length?['Do not include: '+k.ex.join(', ')]:[]);return`<div class="card"><h2>Key points</h2><p class="sm">Short points from everything confirmed so far. Copy them into any AI tool or send them to your team. They update automatically.</p>${all.length?'<ul>'+all.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p>No confirmed points yet.</p>'}<button class="p" onclick="copy(keyPts().plain,'Key points copied')">Copy key points</button></div>`;}
-const O=(t,...s)=>({t,s}),pg=(...n)=>n.map(x=>['page:'+x.toLowerCase(),3,'Page: '+x]),lo=s=>s.toLowerCase();
-const mo=(key,slot,pre,list)=>list.map(t=>O(cap(t),[key,slot,pre+lo(t)]));
-const QB=[
-{id:'cat',p:1,text:'What are you planning to build?',why:'Every other question depends on the kind of project.',when:c=>!c.cat,opts:[O('Food ordering website',['category',0,'Project type: food ordering website']),O('E-commerce website',['category',0,'Project type: e-commerce website']),O('Portfolio website',['category',0,'Project type: portfolio website']),O('Educational website',['category',0,'Project type: educational website'])]},
-{id:'food_type',p:1,text:'What type of food website are you planning?',why:'It decides whether ordering, payment and delivery are needed at all.',when:c=>c.cat==='food',opts:mo('subtype',0,'Project type: ',['restaurant ordering website','food delivery marketplace','restaurant menu showcase','food recipe platform'])},
-{id:'ec_type',p:1,text:'What will you sell?',why:'Products, downloads and bookings need very different features.',when:c=>c.cat==='ecom',opts:mo('subtype',0,'Selling: ',['physical products','digital products','services or bookings','a mix of products and services'])},
-{id:'edu_type',p:1,text:'What kind of educational website is it?',why:'A school site and a course platform need different features.',when:c=>c.cat==='edu',opts:mo('subtype',0,'Project type: ',['school or college website','online course platform','tutoring or coaching centre','study material library'])},
-{id:'pf_type',p:1,text:'Whose work will the portfolio showcase?',why:'It shapes the pages and the content you need.',when:c=>c.cat==='portfolio',opts:mo('subtype',0,'Portfolio of: ',['a freelancer or individual','a designer or photographer','a developer','an agency or company'])},
-{id:'obj',p:1,slot:1,text:'What is the main goal of the project?',why:'The goal decides which features really matter.',when:()=>1,opts:mo('objective',1,'Objective: ',['get more customers or orders','show information or showcase work','sell products or services online','manage users, bookings or data'])},
-{id:'aud',p:1,slot:2,text:'Who will use it most?',why:'Your audience shapes the design and the features.',when:()=>1,opts:mo('aud',2,'Audience: ',['local customers','students or learners','businesses or clients','the general public'])},
-{id:'order',p:1,key:'feat:shopping cart',text:'How should customers buy or order?',why:'This is the core user journey. It drives cart, payment and admin work.',when:c=>(c.cat==='food'&&[0,1].includes(c.a('food_type')))||c.cat==='ecom',opts:[O('Add to a cart and check out online',['feat:shopping cart',4,'Feature: shopping cart and online ordering']),O('Order by phone or WhatsApp only',['feat:phone order',4,'Feature: ordering by phone or WhatsApp'],['feat:online payment',11,'Feature: online payment',1]),O('Book or reserve instead',['feat:booking',4,'Feature: booking or reservation']),O('No buying, information only',['feat:browse only',4,'Feature: browse only, no purchases'],['feat:online payment',11,'Feature: online payment',1])]},
-{id:'pay',p:2,key:'feat:online payment',text:'Which payment methods should customers have?',why:'Payment options affect security work, fees and integrations.',when:c=>c.a('order')===0,opts:[O('Cards, UPI and wallets online',['feat:online payment',11,'Feature: online payment (cards, UPI, wallets)']),O('Cash on delivery only',['feat:online payment',11,'Feature: online payment',1],['feat:cod',4,'Feature: cash on delivery']),O('Online payment and cash on delivery',['feat:online payment',11,'Feature: online payment and cash on delivery']),O('Not decided yet',['feat:online payment',11,'Feature: online payment',0,'U'])]},
-{id:'deliv',p:2,key:'feat:delivery',text:'How will the food reach customers?',why:'Delivery needs address handling, delivery areas and possibly tracking.',when:c=>c.cat==='food'&&[0,1].includes(c.a('food_type'))&&c.a('order')===0,opts:[O('Our own delivery staff',['feat:delivery',4,'Feature: delivery by own staff']),O('Third-party delivery partners',['feat:delivery',4,'Feature: delivery through partners']),O('Customer pickup only',['feat:delivery',4,'Feature: delivery',1],['feat:pickup',4,'Feature: pickup']),O('Delivery and pickup both',['feat:delivery',4,'Feature: delivery and pickup'])]},
-{id:'menu',p:2,key:'feat:menu',text:'How should the menu be shown?',why:'The menu is the heart of a restaurant website.',when:c=>c.cat==='food'&&[0,2].includes(c.a('food_type')),opts:mo('feat:menu',4,'Feature: menu, ',['categories with photos','simple text list','downloadable PDF','searchable with filters'])},
-{id:'rec',p:2,key:'feat:recipe',text:'What should the recipe platform offer?',why:'Recipe sites differ a lot in how users interact.',when:c=>c.cat==='food'&&c.a('food_type')===3,opts:mo('feat:recipe',4,'Feature: ',['search recipes by ingredient','save favourite recipes','users submit their own recipes','video tutorials'])},
-{id:'edu_feat',p:2,key:'feat:edu',text:'What should students be able to do?',why:'This defines the main learning journey.',when:c=>c.cat==='edu',opts:mo('feat:edu',4,'Feature: ',['watch video lessons','download notes and materials','take quizzes and tests','register or enrol online'])},
-{id:'pf_feat',p:2,key:'feat:pf',text:'What should visitors be able to do?',why:'Portfolios work best with one clear action.',when:c=>c.cat==='portfolio',opts:mo('feat:pf',4,'Feature: ',['view projects in a gallery','download my resume','send a message through a contact form','book a call or appointment'])},
-{id:'biz_feat',p:2,key:'feat:biz',text:'What should visitors be able to do?',why:'This defines the main purpose of the site.',when:c=>c.cat==='biz',opts:mo('feat:biz',4,'Feature: ',['learn about services','request a quote or contact us','book appointments','browse products'])},
-{id:'pages',p:2,slot:3,text:'Which pages do you need?',why:'Pages are the backbone of the scope and the main driver of effort.',when:()=>1,opts:[O('Home, About, Contact',...pg('Home','About','Contact')),O('Home, About, Services, Contact',...pg('Home','About','Services','Contact')),O('Home, Products or Menu, About, Contact',...pg('Home','Products or Menu','About','Contact')),O('Home, Products or Menu, Cart, Checkout, Contact',...pg('Home','Products or Menu','Cart','Checkout','Contact'))]},
-{id:'login',p:2,key:'feat:login',text:'Should customers have login and registration?',why:'Accounts add security work, a database and password recovery.',when:c=>c.cat!=='portfolio'&&!(c.cat==='food'&&c.a('food_type')===2),opts:[O('Yes, registration and login',['feat:login',10,'Feature: customer registration and login']),O('Login with Google or social accounts',['feat:login',10,'Feature: login with Google or social accounts']),O('No accounts, guests only',['feat:login',10,'Feature: customer login',1]),O('Only the admin needs a login',['feat:admin panel',9,'Feature: admin login and dashboard'],['feat:login',10,'Feature: customer login',1])]},
-{id:'admin',p:2,key:'feat:admin panel',text:'Who will manage the content and orders?',why:'An admin area is extra build work, so it is worth deciding early.',when:c=>c.cat!=='portfolio'&&!(c.cat==='food'&&c.a('food_type')===2),opts:[O('The owner, through an admin dashboard',['feat:admin panel',9,'Feature: admin dashboard for the owner']),O('Staff with different roles',['feat:admin panel',9,'Feature: admin dashboard with staff roles'],['feat:roles',9,'Feature: staff roles and permissions']),O('No dashboard, the developer updates it',['feat:admin panel',9,'Feature: admin dashboard',1]),O('Not decided yet',['feat:admin panel',9,'Feature: admin dashboard',0,'U'])]},
-{id:'design',p:3,slot:5,text:'What design style do you prefer?',why:'Design direction affects the look, the effort and the client’s satisfaction.',when:()=>1,opts:mo('style',5,'Design: ',['minimal and clean','premium with smooth animations','bold and colourful','professional and corporate'])},
-{id:'design_fu',p:3,slot:5,text:'What type of modern design do you prefer?',why:'“Modern” can mean very different things, so a clearer choice avoids rework.',when:c=>c.fu.design,opts:mo('style',5,'Design: ',['minimal and clean','premium with smooth animations','bold and colourful','professional and corporate'])},
-{id:'content',p:3,slot:7,text:'Who will provide the text and photos?',why:'Missing content is a common reason projects are delayed.',when:()=>1,opts:[O('I will provide everything',['content',7,'Content: provided by the client'],['resp',15,'Responsibility: client provides content']),O('Developer writes text, I give photos',['content',7,'Content: developer writes text, client provides photos'],['resp',15,'Responsibility: shared content work']),O('Developer provides everything',['content',7,'Content: provided by the developer'],['resp',15,'Responsibility: developer provides content']),O('Not decided yet',['content',7,'Content',0,'U'])]},
-{id:'budget',p:3,slot:13,text:'What is your budget?',why:'The budget decides how much can be built.',when:()=>1,opts:mo('budget',13,'Budget: ',['Under ₹20,000','₹20,000 to ₹50,000','₹50,000 to ₹1,00,000','Above ₹1,00,000'])},
-{id:'deadline',p:3,slot:14,text:'When do you need it ready?',why:'The deadline sets the schedule and shows whether the scope is realistic.',when:()=>1,opts:mo('deadline',14,'Deadline: ',['within 2 weeks','within 1 month','1 to 3 months','flexible, no fixed date'])},
-{id:'plat',p:4,slot:12,text:'Do you have a preferred technology?',why:'Usually the developer can choose, so this is optional.',when:()=>1,opts:mo('plat',12,'Platform: ',['no preference, developer decides','WordPress','React or custom code','Shopify or a no-code builder'])}];
-const catText=t=>/food|restaurant|menu|cafe|pizza|bakery|meal/i.test(t)?'food':/shop|store|commerce|product|sell/i.test(t)?'ecom':/portfolio|resume|my work/i.test(t)?'portfolio':/school|college|course|student|educat|tutor|learning/i.test(t)?'edu':null;
-const catOf=()=>S.iv.cat||catText(S.text);
-const ctx=()=>({cat:catOf(),a:id=>{const x=S.iv.ans[id];return x&&x.opt!=null?x.opt:-1;},fu:S.iv.fu});
-const known=(q,sl)=>(q.slot&&sl[q.slot-1].status==='Settled')||(q.key&&S.items.some(i=>i.key===q.key&&i.cls==='C'&&i.src!=='interview'));
-const cand=()=>{const c=ctx(),sl=slots();return QB.filter(q=>!S.iv.ans[q.id]&&q.when(c)&&!known(q,sl)).sort((a,b)=>a.p-b.p);};
-function put(r){const ex=S.items.find(i=>i.key===r.key&&i.cls==='C'&&i.src!=='interview'),val=i=>i.label.replace(/^[^:]+: /,'').toLowerCase();
-if(ex&&r.cls==='C'){const one=/^(deadline|budget|color|pagecount|type|objective)$/.test(r.key),fl=ex.flags.includes('Excluded')!==r.flags.includes('Excluded');if(fl||(one&&val(ex)!==val(r))){S.pending.push({id:(S.pid=(S.pid||0)+1),type:fl?'Contradiction':'Modified Requirement',old:'“'+ex.quote+'” ('+ex.label+')',r,ex,why:'The interview answer differs from the client request. Nothing changes until you accept.'});S.conflict=true;}return;}
-if(r.cls==='C'&&r.slot>0)S.items=S.items.filter(i=>!(i.slot===r.slot&&i.cls==='U'));S.items.push(r);}
-function prune(){const v=S.iv;let ch=1;while(ch){ch=0;const c=ctx();v.order.slice().forEach(id=>{const q=QB.find(x=>x.id===id);if(q&&id!=='cat'&&!q.when(c)){S.items=S.items.filter(i=>i.qid!==id);S.pending=S.pending.filter(p=>p.r.qid!==id);delete v.ans[id];v.order=v.order.filter(x=>x!==id);ev('Answer no longer relevant',q.text,'—','—','Interview','Removed because an earlier answer changed');ch=1;}});}}
-function ivAns(id,o,txt){const v=S.iv,q=QB.find(x=>x.id===id),prev=v.ans[id],tm=new Date().toLocaleTimeString();let text=txt,specs=null,its=[];if(o!=null){text=q.opts[o].t;specs=q.opts[o].s;}
-if(id==='cat')v.cat=o!=null?['food','ecom','portfolio','edu'][o]:(catText(text)||'biz');
-const mk=(s,quote)=>({id:s[0]+'@iv',key:s[0],slot:s[1],label:s[2],quote,cls:s[4]||'C',flags:s[3]?['Excluded']:[],src:'interview',qid:id,st:'Q: '+q.text+' A: '+text,rid:'R'+(++RC),ver:[{v:1,quote,src:'interview',t:tm}],intent:s[4]?'Unclear Intent':'Explicit'});
-if(specs)its=specs.map(s=>mk(s,text));else if(id==='cat')its=[mk(['category',0,'Project type: '+lo(text)],text)];else{const base=extract(text,'reply').filter(i=>i.slot>0);its=(base.length?base:[direct(text,q.slot||4)]).map(i=>({...i,src:'interview',qid:id,st:'Q: '+q.text+' A: '+text,id:i.key+'@iv'}));}
-const old=S.items.filter(i=>i.qid===id);S.items=S.items.filter(i=>i.qid!==id);S.pending=S.pending.filter(p=>p.r.qid!==id);
-its.forEach(r=>{const x=old.find(i=>i.key===r.key);if(x){r.rid=x.rid;r.ver=x.ver.concat([{v:x.ver.length+1,quote:r.quote,src:'interview',t:tm}]);}});
-old.filter(x=>!its.some(r=>r.key===x.key)).forEach(x=>ev('Requirement removed (answer changed)',x.label,'—',x.rid,'Interview: '+q.text,'Superseded'));
-its.forEach(put);if(id==='design'&&its.some(r=>r.cls==='U'))v.fu.design=true;if(id==='design_fu'||(id==='design'&&its.some(r=>r.cls==='C')))v.fu.design=false;
-v.ans[id]={opt:o,text};if(!v.order.includes(id))v.order.push(id);v.view=null;ev(prev?'Interview answer changed':'Interview answer',prev?prev.text:'—',text,its[0]?its[0].rid:'—','Interview: '+q.text,'Answered by user');
-prune();const cf=S.conflict;S.conflict=false;render();toast(cf?'Saved. It conflicts with the client request: review it in Reply Merge.':'Answer saved and applied everywhere.');}
-function ivC(id){const e=$('#ivc'),t=e&&e.value.trim();if(!t){toast('Type an answer first');return;}if(/^stop$/i.test(t)){ivStop();return;}ivAns(id,null,t);}
-function ivStop(){S.iv.stopped=true;ev('Interview stopped','—',Object.keys(S.iv.ans).length+' answers saved','—','Interview','Saved; unanswered items stay pending');render();toast('Interview stopped. Your answers are saved.');}
-function ivSkip(id){const v=S.iv;v.ans[id]={skipped:true,text:'Skipped'};if(!v.order.includes(id))v.order.push(id);v.view=null;ev('Question skipped','—',id,'—','Interview','Skipped by user');render();}
-function ivPrev(){const v=S.iv,o=v.order,k=v.view?o.indexOf(v.view):o.length;if(k>0){v.view=o[k-1];render();}}
-function ivTab(){const v=S.iv=S.iv||{ans:{},order:[],fu:{}},kp=keyPts(),left=cand().length,done=Object.keys(v.ans).filter(k=>!v.ans[k].skipped).length,q=v.stopped?null:(v.view?QB.find(x=>x.id===v.view):cand()[0]);
-let h=`<div class="card"><h2>Guided project interview</h2><p class="sm">Answer a few intelligent questions. Build a complete understanding of your project. Each answer waits for your approval. Interview answers are never treated as client quotes.</p><div class="bar"><i style="width:${done+left?Math.round(done/(done+left)*100):0}%"></i></div><p class="sm">${done} answered · about ${left} left</p>`;
-if(v.stopped)h+=`<div class="it"><b>Interview stopped.</b> ${done} answer(s) saved. Unanswered items stay pending in Questions and Readiness.</div><div class="row"><button class="p" onclick="S.iv.stopped=false;render()">Resume interview</button><button onclick="S.tab='ai';render()">Open Key Points</button><button onclick="S.tab='br';render()">Open Brief</button></div>`;
-else if(!q)h+=`<div class="it">${bg('C','DONE')} Nothing important is left to ask. Review your answers below or open Key Points.</div>${v.order.length?'<button onclick="ivPrev()">← Previous</button>':''}`;
-else{const a=v.ans[q.id]||{};h+=`<div class="it">${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+['','Critical','Important','Design and delivery','Optional'][q.p])}<h3 style="margin:8px 0 4px">${esc(q.text)}</h3><div class="sm">Why it matters: ${esc(q.why)}</div></div>`+q.opts.map((o,i)=>`<button class="opt ${a.opt===i?'on':''}" onclick="ivAns('${q.id}',${i})">${i+1}. ${esc(o.t)}</button>`).join('')+`<div class="row"><input id="ivc" placeholder="Or type your own answer (type STOP to finish)" aria-label="Custom answer" onkeydown="event.keyCode==13&&ivC('${q.id}')"><button onclick="ivC('${q.id}')">Use my answer</button></div>${a.text&&a.opt==null&&!a.skipped?`<p class="sm">Your answer: “${esc(a.text)}”</p>`:''}<div class="row" style="margin-top:8px"><button onclick="ivPrev()" ${v.order.length?'':'disabled'}>← Previous</button><button onclick="ivSkip('${q.id}')">Skip</button>${v.view?'<button onclick="S.iv.view=null;render()">Back to current question</button>':''}<button class="p sp" onclick="ivStop()">Finish interview</button></div>`;}
-h+=`</div><div class="card" style="margin-top:12px"><h2>Collected so far</h2>${kp.main.length?'<ul>'+kp.main.concat(kp.ex.length?['Do not include: '+kp.ex.join(', ')]:[]).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p class="sm">Nothing confirmed yet.</p>'}${kp.open.length?`<div class="sm"><b>Still pending:</b> ${esc(kp.open.join(', '))}</div>`:''}${S.pending.length?`<div class="sm U">${S.pending.length} item(s) wait for your approval.</div>`:''}</div>`;
-if(v.order.length)h+=`<div class="card" style="margin-top:12px"><h2>Your answers</h2>`+v.order.map(id=>{const qq=QB.find(x=>x.id===id),a=v.ans[id];return qq&&a?`<div class="it sm"><b>${esc(qq.text)}</b><br>${esc(a.text)} <button onclick="S.iv.view='${id}';S.iv.stopped=false;render()">Change</button></div>`:'';}).join('')+'</div>';
-return h;}
-function render(){const sl=slots(),rk=risk(),RL=rel(sl),st=RL.filter(s=>s.status==='Settled').length,tab=S.tab,qs=qlist(),cv=cov(),gt=gate();
-const ci=S.items.filter(i=>i.cls==='C'),ui=S.items.filter(i=>i.cls==='U'),open=sl.filter(s=>s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length)),miss=RL.filter(s=>s.status==='Missing').sort(bySc);
-const tabs=[['req','Requirements'],['dec','Decisions'],['q','Questions'],['br','Project Brief'],['rm','Approvals'+(S.pending.length?' ('+S.pending.length+')':'')],['rd','Readiness'],['ai','Key Points'],['iv','Interview'],['pr','Build Prompt'],['cl','Client Link'],['hs','History']];
-let h=`<div class="ws"><div class="card"><h2>Client messages</h2><p class="sm">Newest first</p>${(S.msgs||[]).slice().reverse().map(m=>msg(m.label+' · '+m.t,m.text,'Saved on the server')).join('')}${msg('Original request',S.text||'(none: this project was started from the interview)',S.text.length+' characters')}</div><div><div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" class="${k===tab?'on':''}" onclick="S.tab='${k}';render()">${l}</button>`).join('')}</div>`;
-if(tab==='req'){const ord=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>ord(y)-ord(x));
-const card=i=>`<div class="it">${bg(i.cls,i.cls==='C'?'CONFIRMED':'UNCLEAR')}${i.flags.map(f=>bg(f==='Excluded'?'X':'U',f.toUpperCase())).join('')}<b>${esc(i.label)}</b><div class="q">${evidence(i)}</div><div class="sm">${i.cls==='U'?(i.intent&&i.intent!=='Explicit'?'Classified as '+i.intent+': not treated as a confirmed requirement.':'Vague wording: the client has not said what it means.'):i.flags.includes('Excluded')?'The client excluded this. It is not a requested feature.':i.flags.includes('Conditional')?'Applies only if the stated condition is met.':'Approved by you.'}</div><div class="sm">ID ${i.rid} · ${esc(i.src)}${i.ai?' · AI Suggestion, approved':''}${i.original?' · edited from “'+esc(i.original)+'”':''}</div></div>`;
-const gr=(t,a)=>a.length?`<h3 class="gh">${t} (${a.length})</h3>`+srt(a).map(card).join(''):'';
-const mg=(t,tier)=>{const x=open.filter(s=>s.tier===tier).sort(bySc);return x.length?`<h3 class="gh">${t}</h3>`+x.map(s=>`<div class="it">${bg('M',s.status==='Missing'?'MISSING':'NEEDS DETAIL')}<b>${s.name}</b><div class="sm">${tier==='Optional'?'Optional: only if the client cares. Safe to skip.':'Not established by the request. Marked “To be confirmed”.'}</div></div>`).join(''):'';};
-h+=gr('Confirmed',ci)+gr('Unclear',ui)+mg('Missing: most important','Critical')+mg('Missing: important','Important')+mg('Optional: can be skipped','Optional');}
-if(tab==='dec'){h+=`<p>${st} of ${RL.length} relevant decisions settled.</p><div class="bar"><i style="width:${RL.length?st/RL.length*100:0}%"></i></div><br>`+sl.slice().sort(bySc).map(s=>`<details class="it"><summary>${bg(s.status==='Settled'?'C':s.status==='Needs Clarification'?'U':'M',s.status.toUpperCase())}${s.name} <span class="sm">· ${s.tier}</span></summary><div class="sm">${s.c.length?'Evidence: '+s.c.map(i=>'“'+esc(i.quote)+'”').join(', '):s.u.length?'Vague wording: '+s.u.map(i=>'“'+esc(i.quote)+'”').join(', '):s.status==='Not Applicable'?'Not relevant to this kind of project.':'The request does not settle this.'}</div></details>`).join('')+'<h2 style="margin-top:12px">Decision dependencies</h2>'+deps();}
-if(tab==='q'){const ans=Object.keys(S.qs).filter(n=>S.qs[n].answer);h+=geminiQ()+`<div class="row"><button onclick="cq(0)">Copy all questions</button><button onclick="cq(1)">Copy as email</button></div><p class="sm" style="margin-top:8px">Most important first. Answers are saved, then applied after you accept them in Approvals.</p>`+(qs.length?qs.map(q=>{const s=S.qs[q.n]||{};if(s.rm)return'';return`<div class="it" style="${s.res?'opacity:.5':''}">${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+q.tier)}<span class="sm">${q.slot}</span><div contenteditable onblur="S.qs[${q.n}]=Object.assign(S.qs[${q.n}]||{},{text:this.innerText})">${esc(qt(q))}</div>${s.answer?`<div class="it sm" style="margin:6px 0">${bg('C','ANSWER RECEIVED')}“${esc(s.answer)}” · ${s.st==='rejected'?'not accepted. Answer again if needed.':'saved. Accept it in Approvals to apply.'} <button onclick="S.tab='rm';render()">Open Approvals →</button></div>`:''}<div class="row" style="margin-top:6px"><button onclick="cp1(${q.n})">Copy</button><button onclick="qa(${q.n},'res')">${s.res?'Unresolve':'Mark resolved'}</button><button onclick="qa(${q.n},'rm')">Remove</button></div><div class="row" style="margin-top:6px"><input placeholder="Type the client’s answer, then press Enter" aria-label="Client answer" onkeydown="event.keyCode==13&&this.nextSibling.click()"><button onclick="merge(this.previousSibling.value,${q.n})">${s.answer?'Update answer':'Save answer'}</button></div></div>`;}).join(''):'<p>No open questions.</p>')+(ans.length?'<h3 class="gh">Answered questions (stored)</h3>'+ans.map(n=>{const s=S.qs[n],done=sl[n-1].status==='Settled';return`<div class="it sm">${bg(done?'C':'U',done?'APPLIED':s.st==='rejected'?'NOT ACCEPTED':'WAITING FOR APPROVAL')}<b>${esc(T[n-1])}</b><br>Answer: “${esc(s.answer)}”</div>`;}).join(''):'');}
-if(tab==='br'){h+=checklist()+`<div class="bd card"><h2>PROJECT BRIEF</h2><p class="sm">Built from verified items, most important first. Edited sections are outlined.</p>`+briefDefs().map(([t,b],i)=>`<h3 style="font-size:14px;margin:12px 0 4px">${i+1}. ${t}</h3><div contenteditable class="${S.edits[t]!=null?'ed':''}" data-k="${esc(t)}" oninput="S.edits[this.dataset.k]=this.innerText;this.classList.add('ed')">${esc(S.edits[t]!=null?S.edits[t]:b)}</div>`).join('')+'</div>';}
-if(tab==='rm')h+=approvalsTab();if(tab==='pr')h+=promptTab();if(tab==='cl')h+=linkTab();
-if(tab==='iv')h+=ivTab();if(tab==='ai')h+=aiTab();if(tab==='rd')h+=readiness();
-if(tab==='hs')h+=(S.hist.length?S.hist.slice().reverse().map(e=>`<div class="it sm"><b>${e.id} · ${esc(e.type)}</b> · ${esc(e.t)}<br>Requirement: ${esc(e.rid||'—')} · Source: ${esc(e.src)}<br>Previous: ${esc(e.prev)} → New: ${esc(e.next)}<br>Status: ${esc(e.status)}</div>`).join(''):'<p>No events yet.</p>')+'<p class="sm">Saved on the server with this project.</p>';
-const opt=RL.length?sl.filter(s=>s.tier==='Optional'&&s.status==='Missing').map(s=>s.name+' (optional)'):[];
-h+=`</div><aside class="card"><h2>Summary</h2>${tip(ci.length,'C','Confirmed items',ci.slice().sort((a,b)=>(b.slot?sl[b.slot-1].sc:10)-(a.slot?sl[a.slot-1].sc:10)).map(i=>i.label))}${tip(ui.length,'U','Unclear items',ui.map(i=>i.label))}${tip(miss.length,'M','Missing decisions',miss.map(s=>s.name+' ('+s.tier+')').concat(opt))}<p style="margin-top:10px">${st} of ${RL.length} decisions settled</p><h2>Coverage: ${cv.pct}%</h2><div class="sm">Build gate: <b>${gt.status}</b></div><h2 style="margin-top:12px">Scope risk: ${rk.lvl}</h2><div class="sm">${rk.tot} points from weighted factors. Low 0–3, Medium 4–7, High 8+. A guide, not a prediction.</div>${rk.f.map(f=>`<div class="it sm"><b>${f.t}</b><br>${f.why}<br><i>→ ${f.act}</i></div>`).join('')}<button class="p" style="width:100%" onclick="copyBrief()">Copy brief</button></aside></div>`;
-$('#wsx').innerHTML=h;$('#wsx').hidden=false;}
-function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3500);}
-function copy(s,m){(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(()=>toast(m),()=>{const a=document.createElement('textarea');a.value=s;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast(m)}catch(e){toast('Copy failed')}a.remove();});}
-function copyBrief(){copy(briefText(),'Brief copied');}
-function cp1(n){const q=qlist().find(x=>x.n===n);if(q)copy(qt(q),'Question copied');}
-function cq(email){const l=qlist().filter(q=>!(S.qs[q.n]||{}).rm&&!(S.qs[q.n]||{}).res).map((q,i)=>(i+1)+'. '+qt(q)).join('\n');copy(email?'Hi,\n\nThanks for your request. Before I start, could you help me with a few questions?\n\n'+l+'\n\nOnce I have your answers I can confirm scope and timeline.\n\nBest regards':l,'Questions copied');}
-function qa(n,k){const s=S.qs[n]=S.qs[n]||{};s[k]=!s[k];render();}
-function analyse(){const t=$('#req').value.trim();if(!t){$('#err').textContent='Please paste a request first.';return;}$('#err').textContent='';RC=0;S={text:t,items:extract(t,'request'),hist:[],pending:[],edits:{},qs:{},msgs:[],tab:'req',time:new Date().toLocaleString()};S.items.forEach(i=>ev(i.cls==='C'?'Requirement extracted':'Flagged unclear','—',i.label,i.rid,'Original request',i.cls==='C'?'Evidence verified':'Needs clarification'));render();$('#wsx').scrollIntoView();}
-function merge(a,qn){const t=(typeof a==='string'?a:($('#rep')||{value:''}).value).trim();if(!t){toast('Type or paste the client’s message first');return;}const sl=slots(),ch=[];
-const ri=extract(t,'reply');if(qn&&!ri.some(r=>r.slot===qn&&r.cls==='C'))ri.push(direct(t,qn));
-ri.forEach(r=>{const ex=S.items.find(i=>i.key===r.key&&i.cls==='C'),s=sl[r.slot-1]||{status:'Settled',name:'Project information'};
-if(r.cls==='U'){if(!S.items.some(i=>i.key===r.key))ch.push({type:'Still Unresolved',old:'—',r,why:r.intent&&r.intent!=='Explicit'?'Classified as '+r.intent+', not a confirmed requirement.':'The reply still uses vague wording.'});return;}
-if(ex){const one=/^(deadline|budget|color|pagecount|type|objective)$/.test(r.key),rem=r.flags.includes('Excluded')&&!ex.flags.includes('Excluded'),diff=one&&ex.quote.toLowerCase()!==r.quote.toLowerCase();if(rem||diff||ex.flags.includes('Excluded')!==r.flags.includes('Excluded'))ch.push({type:rem?'Removed Requirement':diff?'Modified Requirement':'Contradiction',old:'“'+ex.quote+'” ('+ex.label+')',r,ex,why:rem?'The client now excludes something previously requested.':diff?'The reply changes a value that was already stated. The approved project stays unchanged until you accept.':'The reply conflicts with accepted information.'});return;}
-ch.push({type:s.status==='Needs Clarification'?'Clarified':s.status==='Missing'?'Newly Confirmed':'Newly Introduced Topic',old:s.name+': '+s.status,r,scope:s.status==='Settled'&&[3,4,9,10,11].includes(r.slot),why:'New information from the reply, with its own quotation.'});});
-if(qn){ch.forEach(c=>c.qn=qn);S.qs[qn]=Object.assign(S.qs[qn]||{},{answer:t,st:'received'});}
-S.pending=S.pending.concat(ch.map(c=>({...c,id:(S.pid=(S.pid||0)+1)})));S.msgs.push({label:qn?'Answer: '+SL[qn-1]:'Client reply',text:t,t:new Date().toLocaleTimeString(),n:ch.length});ev('Client message received','—',qn?'Answer: '+SL[qn-1]:'Client reply','—','“'+t.slice(0,80)+'”','Awaiting review');
-render();toast(qn?'Answer received and saved. Accept it in Reply Merge to apply.':ch.length?ch.length+' change(s) proposed. Review below.':'No recognisable change found. Try a fuller sentence, or answer a specific question.');}
-function dec(id,ok){const c=S.pending.find(p=>p.id===id);if(!c)return;if(ok){if(c.ex){S.items=S.items.filter(i=>i!==c.ex);c.r.rid=c.ex.rid;c.r.ver=c.ex.ver.concat([{v:c.ex.ver.length+1,quote:c.r.quote,src:'reply',t:new Date().toLocaleTimeString()}]);}if(c.type==='Clarified'||c.type==='Newly Confirmed')S.items=S.items.filter(i=>!(i.slot===c.r.slot&&i.cls==='U'&&c.r.cls==='C'));S.items.push(c.r);}
-if(c.qn&&S.qs[c.qn])S.qs[c.qn].st=ok?'applied':'rejected';
-ev((ok?'Change accepted: ':'Change rejected: ')+c.type+(c.scope?' (scope expansion)':''),c.old,c.r.label,c.r.rid,'“'+c.r.quote+'”',ok?'Approved by user':'Rejected by user');S.pending=S.pending.filter(p=>p!==c);render();toast(ok?'Change accepted and applied':'Change rejected');}
-function allm(ok){[...S.pending].forEach(c=>dec(c.id,ok));}
-if(typeof document!=='undefined'&&document.getElementById('req')&&document.getElementById('req').addEventListener){const ta=$('#req');ta.oninput=()=>{$('#cnt').textContent=ta.value.length+' / 5000';try{localStorage.setItem('br_draft',ta.value)}catch(e){}};
-$('#go').onclick=()=>analyse();$('#ex').onclick=()=>{ta.value=EX[exi++%4];ta.oninput();};$('#clr').onclick=()=>{ta.value='';ta.oninput();try{localStorage.removeItem('br_draft')}catch(e){}toast('Draft cleared');};
-$('#iv0').onclick=()=>{RC=0;S={text:'',items:[],hist:[],pending:[],edits:{},qs:{},msgs:[],tab:'iv',time:new Date().toLocaleString()};ev('Interview started','—','Guided interview','—','Interview','Started by user');render();$('#wsx').scrollIntoView();};
-ta.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')analyse();};
-try{const d=localStorage.getItem('br_draft');if(d){ta.value=d;ta.oninput();}}catch(e){}}
-</script><script src="/static/backend.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BriefReady</title>
+  <meta name="claude:search" content="BriefReady turns a pasted client request into a verified project brief. It labels points Confirmed, Unclear or Missing with quoted evidence, ranks what matters most, suggests prioritised client questions, and merges client replies after approval.">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('br_theme');
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell" id="shell">
+    <div class="backdrop" id="backdrop"></div>
+
+    <!-- Left Sidebar (ChatGPT / Sketch Layout) -->
+    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+      <div class="sb-top">
+        <a class="brand" href="#" onclick="return false">
+          <span class="brand-mark">B</span>
+          <span>Brief<b>Ready</b></span>
+        </a>
+        <button class="icon-btn" id="sbCloseBtn" type="button" title="Close sidebar" aria-label="Close sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
+
+      <div class="sb-scroll">
+        <div class="sb-actions" id="sbPrimary" hidden>
+          <button class="sb-item" id="pnew" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>New project</span>
+          </button>
+          <button class="sb-item" id="iv0" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Guided interview</span>
+          </button>
+        </div>
+
+        <div id="sbWorkspace" hidden>
+          <div class="sb-label">Current project</div>
+          <div id="sbTabs" class="sb-actions"></div>
+        </div>
+
+        <div id="sbProjectsWrap" hidden>
+          <div class="sb-label">Projects</div>
+          <div id="projList"></div>
+        </div>
+      </div>
+
+      <!-- Bottom-left Profile & Settings Popover -->
+      <div class="sb-footer">
+        <div class="user-pop" id="userPop" hidden>
+          <div class="user-pop-head" id="userPopHead">Account</div>
+          <button type="button" id="themeMenuBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span id="themeMenuLabel">Switch theme</span>
+          </button>
+          <button type="button" id="preset" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Reset demo data</span>
+          </button>
+          <button type="button" class="danger" id="outMenuBtn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Log out</span>
+          </button>
+        </div>
+
+        <button class="user-pill" id="userPill" type="button" aria-expanded="false">
+          <span class="avatar" id="userAvatar">?</span>
+          <span class="user-meta">
+            <span class="user-name" id="userName">Guest</span>
+            <span class="user-sub" id="userSub">Sign in to save projects</span>
+          </span>
+          <span id="who" hidden></span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Center Main Workspace -->
+    <div class="main-pane">
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="icon-btn" id="sbOpenBtn" type="button" title="Open sidebar" aria-label="Open sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+          </button>
+          <div class="proj-select-wrap" id="pbar" hidden>
+            <select id="plist" class="top-select" aria-label="Your projects"></select>
+            <button class="icon-btn" id="pren" type="button" title="Rename project" aria-label="Rename project">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button class="icon-btn" id="pdel" type="button" title="Delete project" aria-label="Delete project">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="tb-right">
+          <button class="pill-btn" id="aiStatusPill" type="button" hidden title="Gemini AI status &amp; setup">
+            <span class="dot warn" id="aiDot"></span>
+            <span class="ai-text" id="aiText">Rule Mode</span>
+          </button>
+          <button class="icon-btn" id="themeBtn" type="button" title="Toggle Dark / Light mode" aria-label="Toggle Dark / Light mode">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+          <button class="pill-btn" id="histBtn" type="button" hidden title="View activity history">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>History</span>
+          </button>
+          <button class="pill-btn" id="pdfToggleBtn" type="button" hidden title="Open Summary &amp; Brief panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span id="pdfToggleLabel">Brief &amp; Summary</span>
+          </button>
+          <button class="pill-btn p" id="topSignInBtn" type="button" hidden>Sign in</button>
+        </div>
+      </header>
+
+      <main class="main-scroll" id="mainScroll">
+        <!-- Auth Card (Shown when signed out) -->
+        <section class="auth-wrap" id="auth" hidden>
+          <h1>Sign in to BriefReady</h1>
+          <p class="sm">Turn vague client messages into verified project briefs—no guessing, no hidden assumptions.</p>
+          <div class="demo-card" id="demobox" hidden>
+            <p class="sm" style="margin:0 0 6px">Judging or testing? Use the shared demo account (sample data only).</p>
+            <p class="sm" id="democred" style="margin:0 0 10px;font-weight:600"></p>
+            <button class="p" id="demobtn" type="button" style="width:100%">Open the demo</button>
+          </div>
+          <form id="authf">
+            <input id="user" placeholder="Username" aria-label="Username" autocomplete="username" required>
+            <input id="pass" type="password" placeholder="Password (8 or more characters)" aria-label="Password" autocomplete="current-password" required>
+            <div class="row" style="margin-top:4px">
+              <button class="p" type="submit" style="flex:1">Sign in</button>
+              <button type="button" id="reg" style="flex:1">Create account</button>
+            </div>
+          </form>
+          <p class="sm" style="margin-top:10px">New account: username of 3-64 characters with no spaces (an email is fine); password of 8 or more characters.</p>
+          <div id="autherr" role="alert" style="color:var(--err-fg);font-size:13px;margin-top:6px"></div>
+        </section>
+
+        <!-- Clean ChatGPT-Style Intake Composer (Shown when starting or empty project) -->
+        <section class="intake-shell" id="try" hidden>
+          <h1 class="intake-title">What did your client ask for?</h1>
+          <p class="intake-sub">Paste a client request. BriefReady separates what is confirmed, unclear, or missing, and quotes the client’s own words as evidence.</p>
+          <div class="composer">
+            <textarea id="req" maxlength="5000" aria-label="Original client request" placeholder="Paste the original project request here…"></textarea>
+            <div class="composer-bar">
+              <button class="p" id="go" type="button">Analyse Request</button>
+              <button id="attachBtn" type="button" title="Upload .txt, .md, .docx, or .pdf">Attach file</button>
+              <input id="fileIn" type="file" accept=".txt,.md,.csv,.json,.docx,.pdf" hidden>
+              <button id="ex" type="button">Try an example</button>
+              <button id="clr" type="button">Clear</button>
+              <span class="sm sp" id="cnt">0 / 5000</span>
+            </div>
+          </div>
+          <div id="err" role="alert"></div>
+
+          <section class="steps" id="how" hidden>
+            <div class="step-card"><b>01 Paste</b><br><span class="sm">Original message stays visible.</span></div>
+            <div class="step-card"><b>02 Extract</b><br><span class="sm">Scope, dates, exclusions, vague words.</span></div>
+            <div class="step-card"><b>03 Evidence-Lock</b><br><span class="sm">Every item needs a source quote.</span></div>
+            <div class="step-card"><b>04 Brief</b><br><span class="sm">Ranked decisions &amp; PDF-ready brief.</span></div>
+          </section>
+        </section>
+
+        <!-- Active Project Center View -->
+        <section class="center-col" id="wsx" hidden></section>
+
+        <footer class="center-col app-footer" id="priv">
+          <b>Privacy:</b> Your account name, a hashed password, your projects, client messages, replies, answers, approvals and history are stored on this app’s server until you delete the project. Client messages, replies and typed answers are <b>sent to Google Gemini</b> for analysis when AI is configured. A sign-in cookie is used, and an unsent draft stays in this browser until you sign out. Do not paste passwords or other secrets. AI and rules can be wrong, so review every item.
+        </footer>
+      </main>
+    </div>
+
+    <!-- Right PDF-Style Split Pane (Summary / Client Messages / Readiness / Project Brief / History) -->
+    <aside class="right-pane" id="rightPane" aria-label="Brief and summary panel">
+      <div class="rp-top">
+        <div class="rp-tabs" id="rpTabs" role="tablist">
+          <button type="button" class="rp-tab" data-rp="br">Brief</button>
+          <button type="button" class="rp-tab" data-rp="sum">Summary</button>
+          <button type="button" class="rp-tab" data-rp="msg">Messages</button>
+          <button type="button" class="rp-tab" data-rp="rd">Readiness</button>
+          <button type="button" class="rp-tab" data-rp="hs">History</button>
+        </div>
+        <div class="rp-tools">
+          <button class="icon-btn" id="rpCopyBtn" type="button" title="Copy brief" aria-label="Copy brief">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <button class="icon-btn" id="rpPrintBtn" type="button" title="Print / Save PDF" aria-label="Print or Save PDF">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          </button>
+          <button class="icon-btn" id="rpWideBtn" type="button" title="Expand panel" aria-label="Expand panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+          <button class="icon-btn" id="rpCloseBtn" type="button" title="Close panel" aria-label="Close panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="rp-scroll" id="rpBody"></div>
+    </aside>
+  </div>
+
+  <div class="modal-back" id="aiModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 id="aiModalTitle" style="margin:0">AI Engine Status</h2>
+        <button type="button" class="icon-btn" id="aiModalClose" aria-label="Close">✕</button>
+      </div>
+      <div id="aiModalBody" class="sm"></div>
+    </div>
+  </div>
+  <div id="busy" hidden role="status"><div id="busymsg">Working…</div></div>
+  <div id="toast" role="status"></div>
+
+  <script>
+    const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const R=(s,f='gi')=>new RegExp(s,f),MO='(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\b',NUM='(?:\\d+|one|two|three|four|five|six|seven|eight|ten)',COL='(?:blue|red|green|black|white|purple|orange|yellow|pink)';
+    const CON=/\b(?:if|only if|unless|depending|provided)\b/i;
+    const FEAT=[['login',10,'login|sign[- ]?in|user accounts?|authentication|discord login|google login|oauth'],['online payment',11,'online payments?|payment gateway|payments?|checkout|stripe|razorpay|paypal|subscriptions?|entry fees?'],['product listings',4,'product listings?|product catalog(?:ue)?'],['shopping cart',4,'shopping cart|\\bcart\\b'],['admin panel',9,'admin (?:panel|dashboard)|dashboard'],['user profiles',9,'user profiles?|profiles?'],['match brackets',4,'match brackets?|leaderboards?|tournaments?'],['booking',4,'bookings?|appointments?|reservations?'],['analytics',4,'analytics'],['search',4,'\\bsearch\\b'],['blog',4,'\\bblog\\b'],['contact form',4,'contact form'],['chat feature',4,'live chat|chatbot|chat bot'],['Google Maps',11,'google maps'],['newsletter',4,'newsletter']];
+    const DL='\\b(?:(?:(?:within|in)\\s+)?\\d+\\s*(?:-|–|to)\\s*\\d+\\s+(?:days?|weeks?|months?)|(?:by|before|until|within|in|on|due)\\s+(?:the end of\\s+)?(?:next\\s+)?(?:'+MO+'(?:\\s+\\d{1,2})?|\\d+\\s+(?:days?|weeks?|months?))|deadline\\s+(?:is\\s+)?'+MO+'(?:\\s+\\d{1,2})?|(?:next|this|coming)\\s+(?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|within\\s+(?:a|an|one|two|three|\\d+)\\s+(?:day|week|month)s?|end of (?:the )?(?:week|month|year)|\\d{1,2}(?:st|nd|rd|th)?\\s+'+MO+'(?:\\s+\\d{4})?|'+MO+'\\s+\\d{1,2}(?:st|nd|rd|th)?)';
+    const PGW='(?:home|about|contact|services|pricing|faq|gallery|projects|awards|menu|shop|store|cart|checkout|profile|dashboard|leaderboard|tournaments|blog|login|register)';
+    const PATS=[['type',0,'Project type',R('\\b(?:e-?commerce|portfolio|landing page|saas(?:\\s+(?:app|dashboard|platform))?|tournament\\s+platform|gaming\\s+(?:website|platform|site)|marketplace|mobile app|web ?app|website|web site|platform|dashboard|portal|community|application|system)\\b'),1],
+    ['objective',1,'Objective',R('\\b(?:objective|goal|purpose|aim)\\b[^.;!?]*?\\b(?:is|are|will be|should be)\\b\\s+([^.;!?]+)'),1],
+    ['objective',1,'Objective',R('\\b(?:in order to|so that)\\s+([^.;!?]+)|\\bto (?:sell|promote|showcase|manage|book|collect|generate|display|share|advertise|market|teach|track|help|compare|recommend|find|connect)\\b[^.;!?]*'),1],
+    ['pagecount',3,'Page count',R('\\b'+NUM+'[- ]pages?\\b'),1],['page',3,'Page',R('(?:\\b'+PGW+'\\b(?=[^.;!?]*\\bpages?\\b)|(?<=\\bpages?\\s*(?::|like|such as|\\()[^.;!?]{0,90})\\b'+PGW+'\\b)'),12],
+    ['color',5,'Colour scheme',R('\\b'+COL+'(?:\\s*(?:and|&|,)\\s*'+COL+')?\\s+colou?r(?:\\s+scheme)?'),1],
+    ['style',5,'Design style',R('\\b(?:dark[- ]themed?|light[- ]themed?|minimal(?:ist)?\\s+(?:style|design|theme|look)|corporate\\s+(?:style|design)|bold\\s+(?:style|design))\\b'),2],
+    ['deadline',14,'Deadline',R(DL),3],['deadline',14,'Deadline',R('\\b(?:deadline|due date|delivery|launch|go[- ]live)\\b[^.;!?]*?\\b(?:is|by|on|in|will be|should be|to be)\\b\\s+([^.;!?]+)'),1],
+    ['budget',13,'Budget',R('(?:[$₹£€]\\s?\\d(?:[\\d,.]*\\d)?\\s?k?|\\b\\d(?:[\\d,]*\\d)?\\s?(?:usd|dollars|rupees|inr|eur|gbp)\\b)'),1],['budget',13,'Budget',R('\\bbudget\\b[^.;!?]*?(?:\\bis\\b|\\bof\\b|\\baround\\b|\\babout\\b|\\bunder\\b|:)\\s*([^.;!?]+)'),1,m=>/\d/.test(m[1])],
+    ['resp',15,'Responsibility',R('\\b(?:i|we|you|client|the client)\\s+(?:will|shall|can|should)\\s+(?:provide|supply|write|handle|host)[^.;,]*'),1],
+    ['aud',2,'Audience',R('\\b(?:target audience|audience|users|customers|visitors)\\b[^.;!?]*?\\b(?:is|are|will be)\\b\\s+([^.;!?]+)'),1],
+    ['aud',2,'Audience',R('\\bfor\\s+((?:[a-z]+\\s+){0,2}(?:gamers|developers|freelancers|students|patients|customers|clients|gym owners|owners|teams|agencies|restaurants|founders|designers|creators|teachers|doctors|businesses|shoppers|members|players|visitors))\\b'),1],
+    ['aud',2,'Audience',R('\\b(?:customers|students|clients|visitors|patients|members|audience|gamers)\\b'),1],
+    ['brand',6,'Branding',R('\\b(?:logo|branding|brand|font|typography)\\b'),1],['media',8,'Media',R('\\b(?:images?|photos?|videos?|graphics)\\b'),1],['content',7,'Content',R('\\b(?:content|copy|articles)\\b'),1],
+    ['plat',12,'Platform',R('\\b(?:react|wordpress|shopify|android|ios|php|python|node|wix|webflow|django|flask|angular|vue|next\\.?js)\\b'),1]];
+    const VG=[['\\b(?:modern|clean|simple|professional|attractive|beautiful|nice|user[- ]friendly)\\b|\\bsimilar to[^.,;]*',5],['\\b(?:quickly|asap|soon|fast|urgently|urgent)\\b|as soon as possible',14],['\\ball (?:the )?(?:necessary )?features\\b|\\beverything\\b|\\bwhatever\\b|decide[^.]{0,30}later',4],['\\b(?:affordable|cheap|low[- ]cost|reasonable)\\b',13]];
+    const SL=['Project Objective','Target Audience','Pages and Sections','Features and Functionality','Design Preferences','Branding and Identity','Content and Copy','Media and Assets','User Roles and Permissions','Authentication and Security','Integrations and APIs','Platform and Technology','Budget','Deadline and Timeline','Responsibilities and Ownership'];
+    const T=['What is the main goal of this project?','Who will use it (your target audience)?','Which pages or sections are needed, and roughly how many?','Which features must be included, and which are optional?','What design style do you prefer? Any example sites you like?','Do you have a logo, brand colours or fonts to use?','Who will provide the text and content?','Who will supply images, videos or other assets?','Who will use the system, and do different users need different permissions?','Do users need to sign up or log in?','Do you need payments, maps or other third-party services?','Do you have a preferred platform or technology?','What is your budget for this project?','What is your target delivery date?','Who is responsible for providing content, feedback and approvals?'];
+    const BASE=[0,9,5,9,9,4,2,4,2,6,6,6,5,7,8,5],DEP=[[4,[1,3],'Features depend on the project goal and pages'],[13,[3,4],'A budget cannot be set until scope is known'],[14,[3,4],'The timeline depends on approved scope'],[12,[4],'Technology depends on the required functionality'],[10,[9],'Authentication depends on user roles'],[11,[4],'Integrations depend on the features']],IMP={3:[7,5,14,13],4:[3,7,14,13,11],9:[10,4,14,13],10:[9,4,14],11:[13,14,12],12:[4,14],13:[14],14:[13,15]};
+    const EX=['Build a modern website for my company and complete it quickly.','Create a three-page portfolio website with Home, About and Contact pages. Use a blue and white colour scheme.','Create a website, but do not add login functionality.','Create an e-commerce website with product listings and online payment.'];
+    let S=null,exi=0,RC=0;
+    let UI={rpOpen:false,rpTab:'br',rpWide:false};
+
+    function intent(s){const x=s.trim();if(/^(?:can|could|would|will) you\b/i.test(x))return'Explicit';if(/\?\s*$/.test(x))return'Question';if(/\b(?:i think|maybe|perhaps|might be|could be useful|how about|suggest|consider)\b/i.test(x))return'Suggestion';if(/\b(?:might|may|possibly|could)\b/i.test(x))return'Possibility';if(/\b(?:prefer|ideally|nice to have|i like|would be nice)\b/i.test(x))return'Preference';return'Explicit';}
+    function extract(t,src){const out=[],seen=new Set();
+    const add=(key,slot,label,m)=>{let q=m[0].replace(/[,.;:]+$/,'').trim();const i=m.index;if(!q||!t.includes(q))return;const st=t.slice(0,i).search(/[^.!?]*$/),en=t.slice(i).search(/[.!?]/),sn=t.slice(st,en<0?t.length:i+en),cs=t.slice(0,i).search(/[^,;.]*$/),ce=t.slice(i).search(/[,;.!?]/),cl=t.slice(cs,ce<0?t.length:i+ce),pre=t.slice(cs,i),multi=key==='deadline'||key==='budget',id=key+'@'+src+(multi?':'+i:'');if(seen.has(id)||(multi&&out.some(o=>o.key===key&&i<o.end&&i+q.length>o.at)))return;seen.add(id);const f=[];if(/\b(?:no|not|without|never|don'?t|do not)\b[^.;!?]*$/i.test(pre.split(/\b(?:but|however|although|though|instead)\b|\b(?:i|we)\s+(?:want|need|would like)\b/i).pop()))f.push('Excluded');if(CON.test(cl))f.push('Conditional');const nt=intent(cl+(sn.trim().endsWith('?')&&!/^(?:can|could|would|will) you\b/i.test(sn.trim())?'?':'')),soft=['Suggestion','Possibility','Question','Preference'].includes(nt);if(soft)f.push(nt);if(key==='deadline'&&/\d+\s*(?:-|–|to)\s*\d+\s+(?:day|week|month)/i.test(q))label=label.replace(/^Deadline:/,'Timeline range:');label=label.replace(/[,.;:]+$/,'');out.push({at:i,end:i+q.length,id,key,slot,label,quote:q,cls:soft?'U':'C',flags:f,src,st:t,rid:'R'+(++RC),ver:[{v:1,quote:q,src,t:new Date().toLocaleTimeString()}],intent:nt});};
+    PATS.forEach(([k,s,l,re,mx,ok])=>{let n=0;for(const m of t.matchAll(re)){if(ok&&!ok(m))continue;if(k==='type')for(let z=0;z<2;z++){const mm=t.slice(0,m.index).match(/([a-z][a-z-]{2,})(\s+)$/i);if(mm&&!STOP.test(mm[1])&&!/page/i.test(mm[1])){m[0]=mm[1]+mm[2]+m[0];m.index-=mm[1].length+mm[2].length;}else break;}const val=(m[1]||m[0]).replace(/[,.;:]+$/,'').trim();add(k==='page'?'page:'+m[0].toLowerCase():k,s,l+': '+val,m);if(++n>=mx)break;}});
+    FEAT.forEach(([nm,s,p])=>{const m=R(p).exec(t);if(m)add('feat:'+nm,s,'Feature: '+nm,m);});
+    VG.forEach(([p,s])=>{for(const m of t.matchAll(R(p))){const q=m[0].trim(),id='vague:'+q.toLowerCase()+'@'+src;if(seen.has(id))continue;seen.add(id);out.push({id,key:'vague:'+q.toLowerCase(),slot:s,label:'Vague term: “'+q+'”',quote:q,cls:'U',flags:[],src,st:t,rid:'R'+(++RC),ver:[{v:1,quote:q,src,t:new Date().toLocaleTimeString()}]});}});return out;}
+    function direct(t,n){const k={1:'objective',3:'pagecount',5:'color',13:'budget',14:'deadline'}[n]||'ans:'+n,unsure=/^(?:i )?(?:don'?t know|not sure|tbd|later|no idea|decide later)\b/i.test(t),vg=VG.some(([p])=>R(p).test(t)),nt=intent(t),soft=unsure||vg||['Suggestion','Possibility','Question','Preference'].includes(nt);return{id:k+'@reply',key:soft?'vague:'+t.toLowerCase().slice(0,40):k,slot:n,label:SL[n-1]+': '+t,quote:t,cls:soft?'U':'C',flags:[],src:'reply',st:t,rid:'R'+(++RC),ver:[{v:1,quote:t,src:'reply',t:new Date().toLocaleTimeString()}],intent:soft?(unsure?'Unclear Intent':vg?'Explicit':nt):'Explicit'};}
+    const verify=i=>i.st.replace(/\s+/g,' ').toLowerCase().includes(i.quote.replace(/\s+/g,' ').toLowerCase());
+    const app=()=>/shop|commerce|\bapp\b|application|system|dashboard|store|platform|portal|saas|gaming|tournament|community|marketplace|subscription|booking|profile|discord/i.test(S.text)||S.items.some(i=>['feat:login','feat:online payment','feat:admin panel','feat:user profiles'].includes(i.key)&&i.cls==='C'&&!i.flags.includes('Excluded'));
+    function slots(){const A=app();return SL.map((name,k)=>{const n=k+1,its=S.items.filter(i=>i.slot===n),c=its.filter(i=>i.cls==='C'&&verify(i)),u=its.filter(i=>i.cls==='U');let s=c.length?'Settled':u.length?'Needs Clarification':'Missing';if(n===1&&!c.length&&!u.length&&S.items.some(i=>i.key==='type'))s='Needs Clarification';if(s==='Missing'&&!A&&[9,10,11].includes(n))s='Not Applicable';let sc=BASE[n];if(A){if(n===10)sc=8;if(n===11)sc=9;if(n===9)sc=7;if(n===12)sc=7;}else{if(n===12)sc=3;if(n===2)sc=4;}return{n,name,status:s,c,u,sc,tier:sc>=8?'Critical':sc>=5?'Important':'Optional'};});}
+    const bySc=(a,b)=>b.sc-a.sc||a.n-b.n,rel=sl=>sl.filter(s=>s.status!=='Not Applicable'&&!(s.tier==='Optional'&&s.status==='Missing'));
+    function risk(){const sl=slots(),m=rel(sl).filter(s=>s.status==='Missing'||s.status==='Needs Clarification'),f=[],a=(w,t,why,act)=>f.push({w,t,why,act});
+    if(sl[13].status==='Missing')a(2,'No deadline specified','The delivery timeline has not been established.','Ask for a target launch date before confirming the schedule.');
+    if(sl[13].status==='Needs Clarification')a(3,'Urgency without a timeline','Words like “quickly” or “ASAP” give no usable date.','Agree a concrete date before estimating.');
+    if(sl[12].status==='Missing')a(2,'No budget stated','Cost expectations are unknown.','Confirm a budget range before quoting.');
+    if(sl[2].status!=='Settled'&&sl[3].status!=='Settled')a(3,'Vague scope','The request names no pages or features.','Confirm essential pages and features before estimating effort.');
+    if(S.items.filter(i=>i.cls==='U').length>=2)a(1,'Several vague terms','Subjective words can be read differently by each side.','Ask for examples or measurable criteria.');
+    if(S.pending.some(p=>p.type==='Contradiction'))a(3,'Unresolved contradiction','A reply conflicts with accepted information.','Review the conflict in Approvals.');
+    if(S.items.some(i=>i.flags.includes('Conditional')))a(1,'Conditional requirement','Some scope depends on an unmet condition.','Confirm whether the condition is met.');
+    if(m.length>=8)a(2,'Many open decisions',m.length+' relevant decisions are not settled.','Work through the question list first.');
+    const tot=f.reduce((x,y)=>x+y.w,0);return{f,tot,lvl:tot>=8?'High':tot>=4?'Medium':'Low'};}
+    function cov(){const all=slots(),sl=rel(all);let sum=0,aw=0;sl.forEach(s=>{const pend=s.status!=='Settled'&&S.pending.some(p=>p.r.slot===s.n&&p.r.cls==='C');if(s.status==='Settled')sum+=1;else if(pend){sum+=.5;aw++;}else if(s.status==='Needs Clarification')sum+=.25;});return{rel:sl.length,sum,aw,pct:sl.length?Math.round(sum/sl.length*100):0,done:sl.filter(s=>s.status==='Settled').length,unc:sl.filter(s=>s.status==='Needs Clarification').length,mis:sl.filter(s=>s.status==='Missing').length};}
+    function gate(){const sl=slots(),c=cov(),ns=n=>sl[n-1].status,b=[],w=[];if(ns(3)!=='Settled'&&ns(4)!=='Settled')b.push('Core scope: no pages or features are confirmed');if(ns(14)!=='Settled')b.push('Timeline: no confirmed deadline');if(app()&&/commerce|shop|store|payment|stripe|subscription/i.test(S.text)&&ns(11)!=='Settled')b.push('Integrations: payment or third-party decisions are open');if(S.pending.some(p=>p.type==='Contradiction'))b.push('A contradiction is waiting for review');if(S.items.some(i=>i.flags.includes('Conditional')))b.push('A requirement is conditional and unconfirmed');if(ns(1)!=='Settled')w.push('Project objective is not confirmed');if(ns(4)!=='Settled')w.push('Features are not yet confirmed');if(ns(13)!=='Settled')w.push('Budget is not confirmed');if(ns(15)!=='Settled'&&sl[14].tier!=='Optional')w.push('Responsibilities are not defined');const ready=!b.length&&c.pct>=60&&ns(1)==='Settled'&&(ns(3)==='Settled'||ns(4)==='Settled')&&ns(4)==='Settled';return{b,w,status:b.length?(b.length>=2||c.pct<50?'Not Ready':'Almost Ready'):(ready?'Ready to Build':'Almost Ready')};}
+    function qlist(){return rel(slots()).filter(s=>s.status==='Missing'||s.status==='Needs Clarification').sort(bySc).map(s=>({n:s.n,p:s.tier==='Critical'?1:s.tier==='Important'?2:3,tier:s.tier,q:(s.u.length?'You wrote “'+s.u[0].quote+'”. ':'')+T[s.n-1],slot:s.name})).slice(0,10);}
+    const qt=q=>(S.qs[q.n]&&S.qs[q.n].text)||q.q;
+    const cap=s=>s.charAt(0).toUpperCase()+s.slice(1),nm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+    function fmt(i){const v=i.label.replace(/^[^:]+: /,'');return '• '+cap(v)+(nm(v)===nm(i.quote)?'':' (“'+i.quote+'”)')+(i.flags.length?' ['+i.flags.join(', ')+']':'');}
+    function briefDefs(){const tbc='To be confirmed',sl=slots(),C=i=>i.cls==='C',it=f=>S.items.filter(f),L=a=>a.length?a.map(fmt).join('\n'):tbc,sc=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>sc(y)-sc(x));
+    const inc=it(i=>i.key.startsWith('feat:')&&!i.flags.includes('Excluded')&&C(i)),exc=it(i=>i.key.startsWith('feat:')&&i.flags.includes('Excluded')),del=it(i=>C(i)&&i.slot===3),ty=it(i=>i.key==='type'),ob=it(i=>i.key==='objective'&&C(i)),op=sl.filter(s=>rel(sl).includes(s)&&s.status!=='Settled').sort(bySc),as=it(i=>i.cls==='U'&&i.intent&&i.intent!=='Explicit'),opt=(t,a)=>a.length?[[t,L(a)]]:[];
+    const extraAuth=it(i=>(i.slot===9||i.slot===10)&&C(i)&&!i.key.startsWith('feat:')&&!i.flags.includes('Excluded'));
+    const estLines=(S.est&&S.est.includeInBrief)?estSummaryLines():[];
+    return[['Project Overview',ty.length?ty.map(i=>cap(i.label.replace(/^[^:]+: /,''))).join(', '):tbc],['Project Objective',L(ob)],['Scope and Deliverables',L(del)],['Confirmed Features',L(inc)+(exc.length?'\nExcluded:\n'+L(exc):'')],['Timeline',L(it(i=>i.key==='deadline'&&C(i)))],['Budget',L(it(i=>i.key==='budget'&&C(i)))],
+    ...opt('Technical Requirements',srt(it(i=>(i.slot===12||i.slot===11)&&C(i)))),...opt('User Roles & Authentication',extraAuth),...opt('Branding & Identity',it(i=>i.slot===6&&C(i))),...opt('Content & Copy',it(i=>i.slot===7&&C(i))),...opt('Media & Assets',it(i=>i.slot===8&&C(i))),...opt('Responsibilities',it(i=>i.key==='resp')),...opt('Design Requirements',it(i=>i.slot===5&&C(i))),...opt('Target Audience',it(i=>i.slot===2&&C(i))),
+    ...(estLines.length?[['Effort Estimate & Milestones (proposed)',estLines.join('\n')]]:[]),
+    ['Outstanding Decisions',op.length?op.map(s=>'• '+s.name+' ('+s.status+', '+s.tier+')').join('\n'):'None'],...(as.length?[['Assumptions Requiring Approval',as.map(i=>'• '+i.label+' ('+i.intent+', needs client confirmation)').join('\n')]]:[]),['Potential Risks',risk().f.map(f=>'• '+f.t+': '+f.why).join('\n')||'None identified'],['Definition of Done (proposed, not client-approved)',del.length||inc.length?[...del,...inc].map(i=>'☐ '+cap(i.label.replace(/^[^:]+: /,''))).join('\n'):tbc],['Project Readiness Status',gate().status+' · coverage '+cov().pct+'%']];}
+    const briefText=()=>{const e=S.est||{},meta=[e.preparedBy?'Prepared by: '+e.preparedBy:'',e.clientName?'Prepared for: '+e.clientName:''].filter(Boolean).join('\n');return'PROJECT BRIEF (generated by BriefReady)\n'+(meta?meta+'\n':'')+'\n'+briefDefs().map(([h,b],i)=>(i+1)+'. '+h+'\n'+(S.edits[h]!=null?S.edits[h]:b)).join('\n\n');};
+    function hl(t){const r=[];S.items.filter(i=>i.st===t).forEach(i=>{const p=t.indexOf(i.quote);if(p>=0)r.push([p,p+i.quote.length,i.cls]);});r.sort((a,b)=>a[0]-b[0]);let o='',c=0;r.forEach(([a,b,k])=>{if(a<c)return;o+=esc(t.slice(c,a))+`<mark class="${k}">${esc(t.slice(a,b))}</mark>`;c=b;});return o+esc(t.slice(c));}
+    const bg=(c,t)=>`<span class="b ${c}">${t}</span>`;
+    function deps(){const sl=slots(),o=DEP.map(([n,d,why])=>{const s=sl[n-1];if(s.status==='Settled'||s.status==='Not Applicable')return'';const b=d.filter(x=>!['Settled','Not Applicable'].includes(sl[x-1].status));return b.length?`<div class="it sm"><b>${SL[n-1]}</b> is blocked by ${b.map(x=>SL[x-1]).join(', ')}.<br>${why}.</div>`:'';}).join('');return o||'<p class="sm">No blocked decisions.</p>';}
+    const impact=c=>{const a=(IMP[c.r.slot]||[]).map(n=>SL[n-1]);return a.length?`<div class="sm"><b>Affected decisions:</b> ${a.join(', ')}. Timeline and budget may need review. No cost or date estimates are made.</div>`:'';};
+    function ev(type,prev,next,rid,src,status){S.hist.push({id:'E'+(S.hist.length+1),type,prev,next,rid,src,status,t:new Date().toLocaleString()});}
+    function readiness(){const c=cov(),g=gate();return`<div class="card"><h2>Build-Ready Gate: <span class="${g.status==='Ready to Build'?'C':g.status==='Almost Ready'?'U':'X'}">${g.status}</span></h2>${g.b.length?'<b>Blockers</b>'+g.b.map(x=>`<div class="sm X">✗ ${esc(x)}</div>`).join(''):'<div class="sm C">No critical blockers.</div>'}${g.w.length?'<br><b>Still to confirm</b>'+g.w.map(x=>`<div class="sm">• ${esc(x)}</div>`).join(''):''}</div><div class="card"><h2>Information coverage: ${c.pct}%</h2><div class="bar"><i style="width:${c.pct}%"></i></div><p class="sm">Relevant decisions: ${c.rel} · Completed: ${c.done} · Unclear: ${c.unc} · Missing: ${c.mis} · Awaiting approval: ${c.aw}</p><p class="sm">Weights: settled 1.0, awaiting approval 0.5, unclear 0.25, missing 0. Coverage = ${c.sum} ÷ ${c.rel} × 100. Optional decisions that are still missing are not counted. Readiness also needs zero critical blockers.</p></div>`;}
+    const tip=(n,cls,lab,list)=>`<details class="sum-stat"><summary><div class="st ${cls}">${n}</div><div class="sm">${lab}</div></summary>${list.length?'<ul>'+list.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<div class="sm" style="margin-top:6px">None yet</div>'}</details>`;
+    const msg=(h,t,f)=>`<div class="msg-block"><b class="sm">${esc(h)}</b><div style="white-space:pre-wrap;margin:4px 0">${hl(t)}</div><div class="sm">${f}</div></div>`;
+    const STOP=/^(a|an|the|my|our|your|new|to|for|and|with|of|in|on|build|create|make|develop|design|need|want|please|modern|simple|clean|professional|attractive|beautiful|nice|quick|quickly|fast|complete|good|great|full|basic|small|big|large|one|two|three|four|five|six|ten|any|some|that|this|is|be|it|also|just|like|have|add|using|use|web|mobile)$/i;
+    const CATN={0:'Project',1:'Objective',2:'Audience',3:'Pages',4:'Features',5:'Design',6:'Branding',7:'Content',8:'Media',9:'User roles',10:'Login / accounts',11:'Integrations',12:'Platform',13:'Budget',14:'Deadline',15:'Responsibilities'};
+    function keyPts(){const sl=slots(),g={};S.items.filter(i=>i.cls==='C'&&verify(i)&&!i.flags.includes('Excluded')).forEach(i=>{let v=i.label.replace(/^[^:]+: /,'').replace(/[.,;:]+$/,'');if(i.key==='pagecount')v=v.replace(/[- ]?pages?$/i,'')+' pages';if(i.slot<2)v=cap(v);if(i.slot===0&&!/\b(website|web site|app|application|system)\b/i.test(v)&&/web ?site/i.test(S.text))v+=' website';if(i.flags.includes('Conditional'))v+=' (conditional)';(g[i.slot]=g[i.slot]||[]).push(v);});
+    const main=Object.keys(g).sort((a,b)=>(b==0?10:sl[b-1].sc)-(a==0?10:sl[a-1].sc)).map(s=>CATN[s]+': '+g[s].join(', ')),ex=S.items.filter(i=>i.flags.includes('Excluded')).map(i=>i.label.replace(/^[^:]+: /,'')),sug=S.items.filter(i=>i.cls==='U'&&i.intent&&i.intent!=='Explicit').map(i=>i.label.replace(/^[^:]+: /,'')),open=rel(sl).filter(s=>(s.status==='Missing'||s.status==='Needs Clarification')&&s.tier!=='Optional').sort(bySc).map(s=>s.name);
+    return{main,ex,sug,open,plain:main.map(x=>'- '+x).concat(ex.length?['- Do not include: '+ex.join(', ')]:[]).join('\n')};}
+    function aiTab(){const k=keyPts(),all=k.main.concat(k.ex.length?['Do not include: '+k.ex.join(', ')]:[]);return`<div class="card"><h2>Key points</h2><p class="sm">Short points from everything confirmed so far. Copy them into any AI tool or send them to your team. They update automatically.</p>${all.length?'<ul>'+all.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p>No confirmed points yet.</p>'}<button class="p" onclick="copy(keyPts().plain,'Key points copied')">Copy key points</button></div>`;}
+    const O=(t,...s)=>({t,s}),pg=(...n)=>n.map(x=>['page:'+x.toLowerCase(),3,'Page: '+x]),lo=s=>s.toLowerCase();
+    const mo=(key,slot,pre,list)=>list.map(t=>O(cap(t),[key,slot,pre+lo(t)]));
+    const QB=[
+    {id:'cat',p:1,text:'What are you planning to build?',why:'Every other question depends on the kind of project.',when:c=>!c.cat,opts:[O('Food ordering website',['category',0,'Project type: food ordering website']),O('E-commerce website',['category',0,'Project type: e-commerce website']),O('Portfolio website',['category',0,'Project type: portfolio website']),O('Educational website',['category',0,'Project type: educational website']),O('SaaS / Web application',['category',0,'Project type: SaaS web application']),O('Gaming / Community platform',['category',0,'Project type: gaming community platform'])]},
+    {id:'food_type',p:1,text:'What type of food website are you planning?',why:'It decides whether ordering, payment and delivery are needed at all.',when:c=>c.cat==='food',opts:mo('subtype',0,'Project type: ',['restaurant ordering website','food delivery marketplace','restaurant menu showcase','food recipe platform'])},
+    {id:'ec_type',p:1,text:'What will you sell?',why:'Products, downloads and bookings need very different features.',when:c=>c.cat==='ecom',opts:mo('subtype',0,'Selling: ',['physical products','digital products','services or bookings','a mix of products and services'])},
+    {id:'edu_type',p:1,text:'What kind of educational website is it?',why:'A school site and a course platform need different features.',when:c=>c.cat==='edu',opts:mo('subtype',0,'Project type: ',['school or college website','online course platform','tutoring or coaching centre','study material library'])},
+    {id:'pf_type',p:1,text:'Whose work will the portfolio showcase?',why:'It shapes the pages and the content you need.',when:c=>c.cat==='portfolio',opts:mo('subtype',0,'Portfolio of: ',['a freelancer or individual','a designer or photographer','a developer','an agency or company'])},
+    {id:'saas_type',p:1,text:'What kind of SaaS or web app are you building?',why:'It shapes user roles, billing and dashboard workflows.',when:c=>c.cat==='saas',opts:mo('subtype',0,'Project type: ',['B2B team dashboard','booking or client portal','subscription SaaS tool','internal workflow system'])},
+    {id:'game_type',p:1,text:'What kind of gaming website is it?',why:'Community, tournament and content sites need different features.',when:c=>c.cat==='game',opts:mo('subtype',0,'Project type: ',['game discovery and reviews site','esports tournament platform','gaming community or clan hub','game store or digital keys'])},
+    {id:'obj',p:1,slot:1,text:'What is the main goal of the project?',why:'The goal decides which features really matter.',when:()=>1,opts:mo('objective',1,'Objective: ',['get more customers or orders','show information or showcase work','sell products or services online','manage users, bookings or data'])},
+    {id:'aud',p:1,slot:2,text:'Who will use it most?',why:'Your audience shapes the design and the features.',when:()=>1,opts:mo('aud',2,'Audience: ',['local customers','students or learners','businesses or clients','gamers or online communities'])},
+    {id:'order',p:1,key:'feat:shopping cart',text:'How should customers buy or order?',why:'This is the core user journey. It drives cart, payment and admin work.',when:c=>(c.cat==='food'&&[0,1].includes(c.a('food_type')))||c.cat==='ecom',opts:[O('Add to a cart and check out online',['feat:shopping cart',4,'Feature: shopping cart and online ordering']),O('Order by phone or WhatsApp only',['feat:phone order',4,'Feature: ordering by phone or WhatsApp'],['feat:online payment',11,'Feature: online payment',1]),O('Book or reserve instead',['feat:booking',4,'Feature: booking or reservation']),O('No buying, information only',['feat:browse only',4,'Feature: browse only, no purchases'],['feat:online payment',11,'Feature: online payment',1])]},
+    {id:'pay',p:2,key:'feat:online payment',text:'Which payment methods should customers have?',why:'Payment options affect security work, fees and integrations.',when:c=>c.a('order')===0||c.cat==='saas',opts:[O('Cards, UPI and wallets online',['feat:online payment',11,'Feature: online payment (cards, UPI, wallets)']),O('Recurring subscriptions (Stripe / Razorpay)',['feat:online payment',11,'Feature: recurring subscription billing']),O('Online payment and cash on delivery',['feat:online payment',11,'Feature: online payment and cash on delivery']),O('No payments / free to use',['feat:online payment',11,'Feature: online payment',1])]},
+    {id:'deliv',p:2,key:'feat:delivery',text:'How will the food reach customers?',why:'Delivery needs address handling, delivery areas and possibly tracking.',when:c=>c.cat==='food'&&[0,1].includes(c.a('food_type'))&&c.a('order')===0,opts:[O('Our own delivery staff',['feat:delivery',4,'Feature: delivery by own staff']),O('Third-party delivery partners',['feat:delivery',4,'Feature: delivery through partners']),O('Customer pickup only',['feat:delivery',4,'Feature: delivery',1],['feat:pickup',4,'Feature: pickup']),O('Delivery and pickup both',['feat:delivery',4,'Feature: delivery and pickup'])]},
+    {id:'menu',p:2,key:'feat:menu',text:'How should the menu be shown?',why:'The menu is the heart of a restaurant website.',when:c=>c.cat==='food'&&[0,2].includes(c.a('food_type')),opts:mo('feat:menu',4,'Feature: menu, ',['categories with photos','simple text list','downloadable PDF','searchable with filters'])},
+    {id:'rec',p:2,key:'feat:recipe',text:'What should the recipe platform offer?',why:'Recipe sites differ a lot in how users interact.',when:c=>c.cat==='food'&&c.a('food_type')===3,opts:mo('feat:recipe',4,'Feature: ',['search recipes by ingredient','save favourite recipes','users submit their own recipes','video tutorials'])},
+    {id:'edu_feat',p:2,key:'feat:edu',text:'What should students be able to do?',why:'This defines the main learning journey.',when:c=>c.cat==='edu',opts:mo('feat:edu',4,'Feature: ',['watch video lessons','download notes and materials','take quizzes and tests','register or enrol online'])},
+    {id:'pf_feat',p:2,key:'feat:pf',text:'What should visitors be able to do?',why:'Portfolios work best with one clear action.',when:c=>c.cat==='portfolio',opts:mo('feat:pf',4,'Feature: ',['view projects in a gallery','download my resume','send a message through a contact form','book a call or appointment'])},
+    {id:'saas_feat',p:2,key:'feat:saas',text:'What is the core workflow inside the app?',why:'This determines database complexity and API effort.',when:c=>c.cat==='saas',opts:mo('feat:saas',4,'Feature: ',['analytics dashboard and reports','team collaboration and roles','customer portal with uploads','automated notifications and billing'])},
+    {id:'game_feat',p:2,key:'feat:game',text:'What should gamers be able to do on the site?',why:'Community and discovery sites need different backend features.',when:c=>c.cat==='game',opts:mo('feat:game',4,'Feature: ',['browse, filter and compare games','join tournaments and match brackets','create profiles, reviews and ratings','read guides, tier lists and news'])},
+    {id:'biz_feat',p:2,key:'feat:biz',text:'What should visitors be able to do?',why:'This defines the main purpose of the site.',when:c=>c.cat==='biz',opts:mo('feat:biz',4,'Feature: ',['learn about services','request a quote or contact us','book appointments','browse products'])},
+    {id:'pages',p:2,slot:3,text:'Which pages do you need?',why:'Pages are the backbone of the scope and the main driver of effort.',when:()=>1,opts:[O('Home, About, Contact',...pg('Home','About','Contact')),O('Home, About, Services, Contact',...pg('Home','About','Services','Contact')),O('Home, Explore/Menu/Games, Detail, Contact',...pg('Home','Explore','Detail','Contact')),O('Home, Catalog, Cart/Dashboard, Profile, Contact',...pg('Home','Catalog','Dashboard','Profile','Contact'))]},
+    {id:'login',p:2,key:'feat:login',text:'Should customers have login and registration?',why:'Accounts add security work, a database and password recovery.',when:c=>c.cat!=='portfolio'&&!(c.cat==='food'&&c.a('food_type')===2),opts:[O('Yes, registration and login',['feat:login',10,'Feature: customer registration and login']),O('Login with Google, Discord or social accounts',['feat:login',10,'Feature: login with Google or social accounts']),O('No accounts, guests only',['feat:login',10,'Feature: customer login',1]),O('Only the admin needs a login',['feat:admin panel',9,'Feature: admin login and dashboard'],['feat:login',10,'Feature: customer login',1])]},
+    {id:'admin',p:2,key:'feat:admin panel',text:'Who will manage the content and orders?',why:'An admin area is extra build work, so it is worth deciding early.',when:c=>c.cat!=='portfolio'&&!(c.cat==='food'&&c.a('food_type')===2),opts:[O('The owner, through an admin dashboard',['feat:admin panel',9,'Feature: admin dashboard for the owner']),O('Staff with different roles',['feat:admin panel',9,'Feature: admin dashboard with staff roles'],['feat:roles',9,'Feature: staff roles and permissions']),O('No dashboard, the developer updates it',['feat:admin panel',9,'Feature: admin dashboard',1]),O('Not decided yet',['feat:admin panel',9,'Feature: admin dashboard',0,'U'])]},
+    {id:'design',p:3,slot:5,text:'What design style do you prefer?',why:'Design direction affects the look, the effort and the client’s satisfaction.',when:()=>1,opts:mo('style',5,'Design: ',['minimal and clean','dark themed and sleek','bold and colourful','professional and corporate'])},
+    {id:'design_fu',p:3,slot:5,text:'What type of modern design do you prefer?',why:'“Modern” can mean very different things, so a clearer choice avoids rework.',when:c=>c.fu.design,opts:mo('style',5,'Design: ',['minimal and clean','dark themed and sleek','bold and colourful','professional and corporate'])},
+    {id:'content',p:3,slot:7,text:'Who will provide the text and photos?',why:'Missing content is a common reason projects are delayed.',when:()=>1,opts:[O('I will provide everything',['content',7,'Content: provided by the client'],['resp',15,'Responsibility: client provides content']),O('Developer writes text, I give photos',['content',7,'Content: developer writes text, client provides photos'],['resp',15,'Responsibility: shared content work']),O('Developer provides everything',['content',7,'Content: provided by the developer'],['resp',15,'Responsibility: developer provides content']),O('Not decided yet',['content',7,'Content',0,'U'])]},
+    {id:'budget',p:3,slot:13,text:'What is your budget?',why:'The budget decides how much can be built.',when:()=>1,opts:mo('budget',13,'Budget: ',['Under $500 / ₹40,000','$500–$1,500 / ₹40k–₹1.2L','$1,500–$4,000 / ₹1.2L–₹3.5L','Above $4,000 / ₹3.5L'])},
+    {id:'deadline',p:3,slot:14,text:'When do you need it ready?',why:'The deadline sets the schedule and shows whether the scope is realistic.',when:()=>1,opts:mo('deadline',14,'Deadline: ',['within 2 weeks','within 1 month','1 to 3 months','flexible, no fixed date'])},
+    {id:'plat',p:4,slot:12,text:'Do you have a preferred technology?',why:'Usually the developer can choose, so this is optional.',when:()=>1,opts:mo('plat',12,'Platform: ',['no preference, developer decides','WordPress','React or Next.js','Shopify or a no-code builder'])}];
+    const catText=t=>/food|restaurant|menu|cafe|pizza|bakery|meal/i.test(t)?'food':/shop|store|commerce|product|sell/i.test(t)?'ecom':/portfolio|resume|my work/i.test(t)?'portfolio':/school|college|course|student|educat|tutor|learning/i.test(t)?'edu':/gamer|gaming|esports|tournament/i.test(t)?'game':/saas|dashboard|subscription|portal/i.test(t)?'saas':null;
+    const catOf=()=>S.iv.cat||catText(S.text);
+    const ctx=()=>({cat:catOf(),a:id=>{const x=S.iv.ans[id];return x&&x.opt!=null?x.opt:-1;},fu:S.iv.fu});
+    const known=(q,sl)=>(q.slot&&sl[q.slot-1].status==='Settled')||(q.key&&S.items.some(i=>i.key===q.key&&i.cls==='C'&&i.src!=='interview'));
+    const cand=()=>{const c=ctx(),sl=slots();return QB.filter(q=>!S.iv.ans[q.id]&&q.when(c)&&!known(q,sl)).sort((a,b)=>a.p-b.p);};
+    function put(r){const ex=S.items.find(i=>i.key===r.key&&i.cls==='C'&&i.src!=='interview'),val=i=>i.label.replace(/^[^:]+: /,'').toLowerCase();
+    if(ex&&r.cls==='C'){const one=/^(deadline|budget|color|pagecount|type|objective)$/.test(r.key),fl=ex.flags.includes('Excluded')!==r.flags.includes('Excluded');if(fl||(one&&val(ex)!==val(r))){S.pending.push({id:(S.pid=(S.pid||0)+1),type:fl?'Contradiction':'Modified Requirement',old:'“'+ex.quote+'” ('+ex.label+')',r,ex,why:'The interview answer differs from the client request. Nothing changes until you accept.'});S.conflict=true;}return;}
+    if(r.cls==='C'&&r.slot>0)S.items=S.items.filter(i=>!(i.slot===r.slot&&i.cls==='U'));S.items.push(r);}
+    function prune(){const v=S.iv;let ch=1;while(ch){ch=0;const c=ctx();v.order.slice().forEach(id=>{const q=QB.find(x=>x.id===id);if(q&&id!=='cat'&&!q.when(c)){S.items=S.items.filter(i=>i.qid!==id);S.pending=S.pending.filter(p=>p.r.qid!==id);delete v.ans[id];v.order=v.order.filter(x=>x!==id);ev('Answer no longer relevant',q.text,'—','—','Interview','Removed because an earlier answer changed');ch=1;}});}}
+    function ivAns(id,o,txt){const v=S.iv,q=QB.find(x=>x.id===id),prev=v.ans[id],tm=new Date().toLocaleTimeString();let text=txt,specs=null,its=[];if(o!=null){text=q.opts[o].t;specs=q.opts[o].s;}
+    const old=S.items.filter(i=>i.qid===id);S.items=S.items.filter(i=>i.qid!==id);S.pending=S.pending.filter(p=>p.r.qid!==id);
+    if(id==='cat')v.cat=o!=null?['food','ecom','portfolio','edu','saas','game'][o]:(catText(text)||'biz');
+    const mk=(s,quote)=>({id:s[0]+'@iv',key:s[0],slot:s[1],label:s[2],quote,cls:s[4]||'C',flags:s[3]?['Excluded']:[],src:'interview',qid:id,st:'Q: '+q.text+' A: '+text,rid:'R'+(++RC),ver:[{v:1,quote,src:'interview',t:tm}],intent:s[4]?'Unclear Intent':'Explicit'});
+    if(specs)its=specs.map(s=>mk(s,text));else if(id==='cat')its=[mk(['category',0,'Project type: '+lo(text)],text)];else{const base=extract(text,'reply').filter(i=>i.slot>0);its=(base.length?base:[direct(text,q.slot||4)]).map(i=>({...i,src:'interview',qid:id,st:'Q: '+q.text+' A: '+text,id:i.key+'@iv'}));}
+    its.forEach(r=>{const x=old.find(i=>i.key===r.key);if(x){r.rid=x.rid;r.ver=x.ver.concat([{v:x.ver.length+1,quote:r.quote,src:'interview',t:tm}]);}});
+    old.filter(x=>!its.some(r=>r.key===x.key)).forEach(x=>ev('Requirement removed (answer changed)',x.label,'—',x.rid,'Interview: '+q.text,'Superseded'));
+    its.forEach(put);if(id==='design'&&its.some(r=>r.cls==='U'))v.fu.design=true;if(id==='design_fu'||(id==='design'&&its.some(r=>r.cls==='C')))v.fu.design=false;
+    v.ans[id]={opt:o,text};if(!v.order.includes(id))v.order.push(id);v.view=null;ev(prev?'Interview answer changed':'Interview answer',prev?prev.text:'—',text,its[0]?its[0].rid:'—','Interview: '+q.text,'Answered by user');
+    prune();const cf=S.conflict;S.conflict=false;render();toast(cf?'Saved. It conflicts with the client request: review it in Approvals.':'Answer saved and applied everywhere.');}
+    function ivC(id){const e=$('#ivc'),t=e&&e.value.trim();if(!t){toast('Type an answer first');return;}if(/^stop$/i.test(t)){ivStop();return;}ivAns(id,null,t);}
+    function ivStop(){S.iv.stopped=true;ev('Interview stopped','—',Object.keys(S.iv.ans).length+' answers saved','—','Interview','Saved; unanswered items stay pending');render();toast('Interview stopped. Your answers are saved.');}
+    function ivSkip(id){const v=S.iv;v.ans[id]={skipped:true,text:'Skipped'};if(!v.order.includes(id))v.order.push(id);v.view=null;ev('Question skipped','—',id,'—','Interview','Skipped by user');render();}
+    function ivPrev(){const v=S.iv,o=v.order,k=v.view?o.indexOf(v.view):o.length;if(k>0){v.view=o[k-1];render();}}
+    function ivTab(){const v=S.iv=S.iv||{ans:{},order:[],fu:{}},kp=keyPts(),left=cand().length,done=Object.keys(v.ans).filter(k=>!v.ans[k].skipped).length,q=v.stopped?null:(v.view?QB.find(x=>x.id===v.view):cand()[0]);
+    let h=`<div class="card"><h2>Guided project interview</h2><p class="sm">Answer a few intelligent questions. Build a complete understanding of your project. Each answer waits for your approval. Interview answers are never treated as client quotes.</p><div class="bar"><i style="width:${done+left?Math.round(done/(done+left)*100):0}%"></i></div><p class="sm">${done} answered · about ${left} left</p>`;
+    if(v.stopped)h+=`<div class="it"><b>Interview stopped.</b> ${done} answer(s) saved. Unanswered items stay pending in Questions and Readiness.</div><div class="row"><button class="p" onclick="S.iv.stopped=false;render()">Resume interview</button><button onclick="S.tab='ai';render()">Open Key Points</button><button onclick="openRightPane('br')">Open Brief</button></div>`;
+    else if(!q)h+=`<div class="it">${bg('C','DONE')} Nothing important is left to ask. Review your answers below or open Key Points.</div>${v.order.length?'<button onclick="ivPrev()">← Previous</button>':''}`;
+    else{const a=v.ans[q.id]||{};h+=`<div class="it">${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+['','Critical','Important','Design and delivery','Optional'][q.p])}<h3 style="margin:8px 0 4px">${esc(q.text)}</h3><div class="sm">Why it matters: ${esc(q.why)}</div></div>`+q.opts.map((o,i)=>`<button class="opt ${a.opt===i?'on':''}" onclick="ivAns('${q.id}',${i})">${i+1}. ${esc(o.t)}</button>`).join('')+`<div class="row"><input id="ivc" placeholder="Or type your own answer (type STOP to finish)" aria-label="Custom answer" onkeydown="event.keyCode==13&&ivC('${q.id}')"><button onclick="ivC('${q.id}')">Use my answer</button></div>${a.text&&a.opt==null&&!a.skipped?`<p class="sm">Your answer: “${esc(a.text)}”</p>`:''}<div class="row" style="margin-top:8px"><button onclick="ivPrev()" ${v.order.length?'':'disabled'}>← Previous</button><button onclick="ivSkip('${q.id}')">Skip</button>${v.view?'<button onclick="S.iv.view=null;render()">Back to current question</button>':''}<button class="p sp" onclick="ivStop()">Finish interview</button></div>`;}
+    h+=`</div><div class="card"><h2>Collected so far</h2>${kp.main.length?'<ul>'+kp.main.concat(kp.ex.length?['Do not include: '+kp.ex.join(', ')]:[]).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p class="sm">Nothing confirmed yet.</p>'}${kp.open.length?`<div class="sm"><b>Still pending:</b> ${esc(kp.open.join(', '))}</div>`:''}${S.pending.length?`<div class="sm U">${S.pending.length} item(s) wait for your approval.</div>`:''}</div>`;
+    if(v.order.length)h+=`<div class="card"><h2>Your answers</h2>`+v.order.map(id=>{const qq=QB.find(x=>x.id===id),a=v.ans[id];return qq&&a?`<div class="it sm"><b>${esc(qq.text)}</b><br>${esc(a.text)} <button onclick="S.iv.view='${id}';S.iv.stopped=false;render()">Change</button></div>`:'';}).join('')+'</div>';
+    return h;}
+
+    function defaultEstRows(){
+      const rows=[{name:'Project setup, UI layout & QA',hrs:8,note:'Base setup'}];
+      const pages=S.items.filter(i=>i.cls==='C'&&i.slot===3&&!i.flags.includes('Excluded'));
+      if(pages.length){
+        const cnt=pages.find(i=>i.key==='pagecount');
+        const n=cnt?(parseInt(cnt.label.replace(/\D+/g,''),10)||pages.length):pages.length;
+        rows.push({name:'Pages & responsive screens ('+Math.max(1,n)+')',hrs:Math.max(1,n)*4,note:'Slot 3'});
+      }
+      S.items.filter(i=>i.cls==='C'&&!i.flags.includes('Excluded')&&(i.slot===4||i.slot===9||i.slot===10||i.slot===11)).forEach(i=>{
+        const lbl=cap(i.label.replace(/^[^:]+: /,''));
+        const h=i.slot===11?10:i.slot===10?8:i.slot===9?8:6;
+        rows.push({name:lbl,hrs:h,note:'Approved scope'});
+      });
+      return rows;
+    }
+    function ensureEst(){
+      if(!S.est||typeof S.est!=='object'){
+        S.est={currency:'$',rate:40,buffer:15,preparedBy:'',clientName:'',includeInBrief:true,rows:defaultEstRows(),milestones:[{name:'Kickoff & architecture',pct:40},{name:'Core build & review',pct:30},{name:'Final QA & launch',pct:30}]};
+      }
+      const e=S.est;
+      if(!Array.isArray(e.rows))e.rows=defaultEstRows();
+      if(!Array.isArray(e.milestones)||!e.milestones.length)e.milestones=[{name:'Kickoff & architecture',pct:40},{name:'Core build & review',pct:30},{name:'Final QA & launch',pct:30}];
+      return e;
+    }
+    function estTotals(){
+      const e=ensureEst(),rate=Math.max(0,Number(e.rate)||0),buf=Math.max(0,Number(e.buffer)||0);
+      const baseHrs=e.rows.reduce((s,r)=>s+Math.max(0,Number(r.hrs)||0),0);
+      const bufHrs=Math.round(baseHrs*(buf/100)*10)/10;
+      const totalHrs=Math.round((baseHrs+bufHrs)*10)/10;
+      const totalCost=Math.round(totalHrs*rate);
+      return{e,baseHrs,bufHrs,totalHrs,totalCost,rate,buf};
+    }
+    function estSummaryLines(){
+      const {e,baseHrs,bufHrs,totalHrs,totalCost}=estTotals();
+      const cur=e.currency||'$';
+      const lines=e.rows.map(r=>`• ${r.name}: ${Number(r.hrs)||0} hrs (${cur}${Math.round((Number(r.hrs)||0)*(Number(e.rate)||0)).toLocaleString()})`);
+      lines.push(`• Buffer (${e.buffer||0}%): ${bufHrs} hrs`);
+      lines.push(`• Total Estimate: ${totalHrs} hrs · ${cur}${totalCost.toLocaleString()}`);
+      lines.push('Milestones:');
+      e.milestones.forEach(m=>lines.push(`  - ${m.name} (${m.pct}%): ${cur}${Math.round(totalCost*(Number(m.pct)||0)/100).toLocaleString()}`));
+      return lines;
+    }
+    window.estSyncScope=()=>{const e=ensureEst();e.rows=defaultEstRows();render();toast('Estimate synced from confirmed scope');};
+    window.estSet=(k,v)=>{ensureEst()[k]=v;if(k==='includeInBrief'||k==='preparedBy'||k==='clientName'){if(UI.rpOpen&&UI.rpTab==='br')renderRightPane();}if(k==='currency'||k==='rate'||k==='buffer'||k==='includeInBrief')render();};
+    window.estRow=(idx,k,v)=>{const e=ensureEst();if(!e.rows[idx])return;e.rows[idx][k]=k==='hrs'?Number(v)||0:v;render();};
+    window.estAddRow=()=>{ensureEst().rows.push({name:'Custom task',hrs:4,note:'Custom'});render();};
+    window.estDelRow=idx=>{ensureEst().rows.splice(idx,1);render();};
+    window.estMs=(idx,k,v)=>{const e=ensureEst();if(!e.milestones[idx])return;e.milestones[idx][k]=k==='pct'?Number(v)||0:v;render();};
+    function estTab(){
+      const {e,baseHrs,bufHrs,totalHrs,totalCost,rate,buf}=estTotals();
+      const cur=e.currency||'$';
+      return`<div class="view-head"><div><h2>Estimate &amp; Quote</h2><p>Developer-editable effort, pricing, and payment milestones (never assumed automatically).</p></div><div class="row"><button type="button" onclick="estSyncScope()">Sync from confirmed scope</button><button class="p" type="button" onclick="openRightPane('br')">Preview in Brief (PDF)</button></div></div>
+      <div class="est-grid">
+        <div class="est-kpi"><span class="sm">Total effort</span><strong>${totalHrs} hrs</strong><span class="sm">${baseHrs} base + ${bufHrs} buffer</span></div>
+        <div class="est-kpi"><span class="sm">Estimated quote</span><strong>${esc(cur)}${totalCost.toLocaleString()}</strong><span class="sm">at ${esc(cur)}${rate}/hr</span></div>
+        <div class="est-kpi"><span class="sm">Milestones</span><strong>${e.milestones.length} stages</strong><span class="sm">${e.milestones.reduce((s,m)=>s+(Number(m.pct)||0),0)}% total split</span></div>
+      </div>
+      <div class="card"><h2>Branding &amp; PDF export options</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input placeholder="Prepared by (Your name / Agency)" aria-label="Prepared by" value="${esc(e.preparedBy||'')}" oninput="estSet('preparedBy',this.value)">
+          <input placeholder="Client / Company name" aria-label="Client name" value="${esc(e.clientName||'')}" oninput="estSet('clientName',this.value)">
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <label class="sm">Currency <select aria-label="Currency" onchange="estSet('currency',this.value)">${['$','₹','€','£'].map(c=>`<option value="${c}" ${cur===c?'selected':''}>${c}</option>`).join('')}</select></label>
+          <label class="sm">Hourly rate <input type="number" min="0" style="width:96px" value="${rate}" onchange="estSet('rate',Number(this.value)||0)"></label>
+          <label class="sm">Buffer % <input type="number" min="0" max="100" style="width:84px" value="${buf}" onchange="estSet('buffer',Number(this.value)||0)"></label>
+        </div>
+        <label class="ck"><input type="checkbox" ${e.includeInBrief?'checked':''} onchange="estSet('includeInBrief',this.checked)"><span>Include Estimate &amp; Milestones inside the Project Brief (PDF)</span></label>
+      </div>
+      <div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Scope line items</h2><button class="sp" type="button" onclick="estAddRow()">+ Add line item</button></div>
+        ${e.rows.map((r,i)=>`<div class="est-row"><input aria-label="Task name" value="${esc(r.name)}" onchange="estRow(${i},'name',this.value)"><input type="number" min="0" step="0.5" aria-label="Hours" value="${Number(r.hrs)||0}" onchange="estRow(${i},'hrs',this.value)"><div class="sm" style="text-align:right;font-weight:600">${esc(cur)}${Math.round((Number(r.hrs)||0)*rate).toLocaleString()}</div><button type="button" class="icon-btn" title="Remove row" onclick="estDelRow(${i})">✕</button></div>`).join('')||'<p class="sm">No line items yet.</p>'}
+      </div>
+      <div class="card"><h2>Payment milestones</h2>
+        ${e.milestones.map((m,i)=>`<div class="est-row"><input aria-label="Milestone name" value="${esc(m.name)}" onchange="estMs(${i},'name',this.value)"><input type="number" min="0" max="100" aria-label="Percent" value="${Number(m.pct)||0}" onchange="estMs(${i},'pct',this.value)"><div class="sm" style="text-align:right;font-weight:600">${esc(cur)}${Math.round(totalCost*(Number(m.pct)||0)/100).toLocaleString()}</div><span></span></div>`).join('')}
+      </div>`;
+    }
+
+    const SB_NAV=[
+      ['req','Requirements','<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'],
+      ['dec','Decisions','<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/>'],
+      ['q','Questions','<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'],
+      ['rm','Approvals','<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'],
+      ['est','Estimate & Quote','<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
+      ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'],
+      ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
+      ['pr','Build Prompt','<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'],
+      ['cl','Client Link','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>']
+    ];
+
+    function hasWork(){
+      return Boolean(S&&(S.text||S.items.length||(S.gaps&&S.gaps.length)||S.pending.length||(S.msgs&&S.msgs.length)||S.iv||S.tab==='iv'));
+    }
+
+    function syncShellChrome(){
+      const sh=$('#shell');
+      const hasS=hasWork();
+      $('#sbWorkspace').hidden=!hasS;
+      $('#pdfToggleBtn').hidden=!hasS;
+      $('#histBtn').hidden=!hasS;
+      if(!hasS){
+        UI.rpOpen=false;UI.rpWide=false;
+        sh.classList.remove('right-open','right-wide');
+      }else{
+        sh.classList.toggle('right-open',UI.rpOpen);
+        sh.classList.toggle('right-wide',UI.rpOpen&&UI.rpWide);
+        $('#pdfToggleBtn').classList.toggle('on',UI.rpOpen&&UI.rpTab!=='hs');
+        $('#histBtn').classList.toggle('on',UI.rpOpen&&UI.rpTab==='hs');
+        $('#pdfToggleLabel').textContent=(UI.rpOpen?'Brief · ':'Brief & Summary · ')+cov().pct+'%';
+      }
+      const mob=window.innerWidth<=960;
+      const backdrop=(mob&&(!sh.classList.contains('left-closed')||UI.rpOpen));
+      sh.classList.toggle('mobile-backdrop',backdrop);
+      document.querySelectorAll('.rp-tab').forEach(b=>b.classList.toggle('on',b.dataset.rp===UI.rpTab));
+      $('#rpBody').classList.toggle('pdf-mode',UI.rpTab==='br');
+    }
+
+    function openRightPane(rpTab){
+      if(!S)return;
+      if(rpTab)UI.rpTab=rpTab;
+      UI.rpOpen=true;
+      if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+      renderRightPane();
+      renderSidebarNav();
+      syncShellChrome();
+    }
+    function toggleRightPane(rpTab){
+      if(!S)return;
+      if(UI.rpOpen&&(!rpTab||UI.rpTab===rpTab)){UI.rpOpen=false;UI.rpWide=false;}
+      else{if(rpTab)UI.rpTab=rpTab;UI.rpOpen=true;renderRightPane();}
+      renderSidebarNav();
+      syncShellChrome();
+    }
+
+    function renderSidebarNav(){
+      const box=$('#sbTabs');
+      if(!S){box.innerHTML='';return;}
+      const cur=S.tab;
+      box.innerHTML=SB_NAV.map(([k,l,icon])=>{
+        const badge=(k==='rm'&&S.pending.length)?`<span class="sb-badge">${S.pending.length}</span>`:'';
+        return`<button type="button" class="sb-item ${k===cur?'on':''}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
+      }).join('')+
+      `<div class="sb-label" style="margin-top:6px">Side panel (PDF &amp; Health)</div>`+
+      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='br'?'on':''}" onclick="openRightPane('br')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Project Brief (PDF)</span></button>`+
+      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='rd'?'on':''}" onclick="openRightPane('rd')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Readiness</span></button>`;
+    }
+
+    window.selectView=k=>{
+      if(!S)return;
+      if(k==='br'||k==='rd'||k==='hs'){openRightPane(k);return;}
+      S.tab=k;
+      if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+      render();
+    };
+
+    window.resetBriefSection=k=>{delete S.edits[k];render();toast('Section reset to auto-generated');};
+    window.resetAllBriefEdits=()=>{S.edits={};render();toast('All brief sections reset to auto-generated');};
+
+    function renderRightPane(){
+      if(!S)return;
+      const sl=slots(),rk=risk(),RL=rel(sl),st=RL.filter(s=>s.status==='Settled').length,cv=cov(),gt=gate();
+      const ci=S.items.filter(i=>i.cls==='C'),ui=S.items.filter(i=>i.cls==='U'),miss=RL.filter(s=>s.status==='Missing').sort(bySc);
+      const opt=RL.length?sl.filter(s=>s.tier==='Optional'&&s.status==='Missing').map(s=>s.name+' (optional)'):[];
+      let out='';
+      if(UI.rpTab==='br'){
+        const chk=typeof checklist==='function'?checklist():'';
+        const e=S.est||{},meta=(e.preparedBy||e.clientName)?`<div class="pdf-meta-grid"><div><b>Prepared by:</b> ${esc(e.preparedBy||'—')}</div><div><b>Client:</b> ${esc(e.clientName||'—')}</div><div><b>Date:</b> ${new Date().toLocaleDateString()}</div><div><b>Status:</b> ${esc(gt.status)} (${cv.pct}%)</div></div>`:'';
+        const editedKeys=Object.keys(S.edits||{}).filter(k=>S.edits[k]!=null);
+        const editNote=editedKeys.length?`<div class="no-print" style="margin:0 0 12px;padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px"><span>${editedKeys.length} section(s) manually edited — Reset to pull latest approved items.</span><button type="button" onclick="resetAllBriefEdits()" style="padding:3px 10px;font-size:12px">Reset all</button></div>`:'';
+        out=`<div class="pdf-sheet">${chk}<div class="bd"><div class="pdf-head-bar"><div><span class="pdf-doc-badge">PDF · Project Brief</span><h2 style="margin:6px 0 2px">${esc(S.name||'Project Brief')}</h2><p class="sm" style="margin:0">Built from verified items, most important first. Click any section to edit.</p></div><div class="row no-print"><button class="p" type="button" onclick="copyBrief()">Copy brief</button><button type="button" onclick="window.print()">Print / PDF</button></div></div>${meta}${editNote}`+
+        briefDefs().map(([t,b],i)=>`<div class="row" style="justify-content:space-between;margin:14px 0 5px"><h3 style="font-size:14px;margin:0">${i+1}. ${t}</h3>${S.edits[t]!=null?`<button type="button" class="no-print" style="padding:2px 9px;font-size:11.5px" onclick="resetBriefSection(this.dataset.k)" data-k="${esc(t)}">Edited · Reset</button>`:''}</div><div contenteditable class="${S.edits[t]!=null?'ed':''}" data-k="${esc(t)}" oninput="S.edits[this.dataset.k]=this.innerText;this.classList.add('ed')">${esc(S.edits[t]!=null?S.edits[t]:b)}</div>`).join('')+`</div></div>`;
+      }else if(UI.rpTab==='sum'){
+        out=`<div class="sum-grid">${tip(ci.length,'C','Confirmed',ci.slice().sort((a,b)=>(b.slot?sl[b.slot-1].sc:10)-(a.slot?sl[a.slot-1].sc:10)).map(i=>i.label))}${tip(ui.length,'U','Unclear',ui.map(i=>i.label))}${tip(miss.length,'M','Missing',miss.map(s=>s.name+' ('+s.tier+')').concat(opt))}</div>`+
+        `<div class="card"><h2>Progress &amp; Build Gate</h2><p class="sm">${st} of ${RL.length} relevant decisions settled · Coverage: <b>${cv.pct}%</b></p><div class="bar"><i style="width:${cv.pct}%"></i></div><div class="sm">Build gate: <b class="${gt.status==='Ready to Build'?'C':gt.status==='Almost Ready'?'U':'X'}">${gt.status}</b></div></div>`+
+        `<div class="card"><h2>Scope risk: <span class="${rk.lvl==='Low'?'C':rk.lvl==='Medium'?'U':'X'}">${rk.lvl}</span></h2><p class="sm">${rk.tot} points from weighted factors (Low 0–3, Medium 4–7, High 8+). Click counts above to inspect items.</p>${rk.f.map(f=>`<div class="it sm"><b>${f.t}</b><br>${f.why}<br><i>→ ${f.act}</i></div>`).join('')||'<p class="sm">No major scope risks flagged.</p>'}<button class="p" style="width:100%;margin-top:6px" type="button" onclick="openRightPane('br')">Open Brief (PDF)</button></div>`;
+      }else if(UI.rpTab==='msg'){
+        out=`<div class="card"><h2>Client messages</h2><p class="sm">Newest first. Highlighted quotes are verified against their source.</p></div>`+
+        (S.msgs||[]).slice().reverse().map(m=>msg(m.label+' · '+m.t,m.text,'Saved on the server')).join('')+
+        msg('Original request',S.text||'(none: this project was started from the interview)',S.text.length+' characters');
+      }else if(UI.rpTab==='rd'){
+        out=readiness();
+      }else if(UI.rpTab==='hs'){
+        out=`<div class="card"><h2>Activity history</h2><p class="sm">Append-only audit trail saved on the server with this project.</p></div>`+
+        (S.hist.length?S.hist.slice().reverse().map(e=>`<div class="it sm"><b>${e.id} · ${esc(e.type)}</b> · ${esc(e.t)}<br>Requirement: ${esc(e.rid||'—')} · Source: ${esc(e.src)}<br>Previous: ${esc(e.prev)} → New: ${esc(e.next)}<br>Status: ${esc(e.status)}</div>`).join(''):'<p class="sm">No events yet.</p>');
+      }
+      $('#rpBody').innerHTML=out;
+    }
+
+    function render(){
+      if(!S)return;
+      if(S.tab==='br'||S.tab==='rd'||S.tab==='hs'){UI.rpTab=S.tab;UI.rpOpen=true;S.tab='req';}
+      const sl=slots(),RL=rel(sl),st=RL.filter(s=>s.status==='Settled').length,tab=S.tab,qs=qlist(),cv=cov(),gt=gate();
+      const ci=S.items.filter(i=>i.cls==='C'),ui=S.items.filter(i=>i.cls==='U'),open=sl.filter(s=>s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length));
+      $('#pdfToggleLabel').textContent=UI.rpOpen?`Brief · ${cv.pct}%`:`Brief & Summary · ${cv.pct}%`;
+
+      let h='';
+      if(tab==='req'){
+        const ord=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>ord(y)-ord(x));
+        const card=i=>`<div class="it">${bg(i.cls,i.cls==='C'?'CONFIRMED':'UNCLEAR')}${i.flags.map(f=>bg(f==='Excluded'?'X':'U',f.toUpperCase())).join('')}<b>${esc(i.label)}</b><div class="q">${evidence(i)}</div><div class="sm">${i.cls==='U'?(i.intent&&i.intent!=='Explicit'?'Classified as '+i.intent+': not treated as a confirmed requirement.':'Vague wording: the client has not said what it means.'):i.flags.includes('Excluded')?'The client excluded this. It is not a requested feature.':i.flags.includes('Conditional')?'Applies only if the stated condition is met.':'Approved by you.'}</div><div class="sm">ID ${i.rid} · ${esc(i.src)}${i.ai?' · AI Suggestion, approved':''}${i.original?' · edited from “'+esc(i.original)+'”':''}</div></div>`;
+        const gr=(t,a)=>a.length?`<h3 class="gh">${t} (${a.length})</h3>`+srt(a).map(card).join(''):'';
+        const mg=(t,tier)=>{const x=open.filter(s=>s.tier===tier).sort(bySc);return x.length?`<h3 class="gh">${t}</h3>`+x.map(s=>`<div class="it">${bg('M',s.status==='Missing'?'MISSING':'NEEDS DETAIL')}<b>${s.name}</b><div class="sm">${tier==='Optional'?'Optional: only if the client cares. Safe to skip.':'Not established by the request. Marked “To be confirmed”.'}</div></div>`).join(''):'';};
+        h+=`<div class="view-head"><div><h2>Requirements</h2><p>${ci.length} confirmed · ${ui.length} unclear · ${st}/${RL.length} decisions settled</p></div><div class="row">${S.pending.length?`<button class="p" type="button" onclick="selectView('rm')">Review ${S.pending.length} pending</button>`:''}<button type="button" onclick="openRightPane('sum')">Open Summary</button></div></div>`;
+        h+=gr('Confirmed',ci)+gr('Unclear',ui)+mg('Missing: most important','Critical')+mg('Missing: important','Important')+mg('Optional: can be skipped','Optional');
+      }else if(tab==='dec'){
+        h+=`<div class="view-head"><div><h2>Decisions</h2><p>${st} of ${RL.length} relevant decisions settled.</p></div><button type="button" onclick="openRightPane('rd')">Open Readiness</button></div><div class="bar"><i style="width:${RL.length?st/RL.length*100:0}%"></i></div><br>`+sl.slice().sort(bySc).map(s=>`<details class="it"><summary>${bg(s.status==='Settled'?'C':s.status==='Needs Clarification'?'U':'M',s.status.toUpperCase())}${s.name} <span class="sm">· ${s.tier}</span></summary><div class="sm" style="margin-top:6px">${s.c.length?'Evidence: '+s.c.map(i=>'“'+esc(i.quote)+'”').join(', '):s.u.length?'Vague wording: '+s.u.map(i=>'“'+esc(i.quote)+'”').join(', '):s.status==='Not Applicable'?'Not relevant to this kind of project.':'The request does not settle this.'}</div></details>`).join('')+'<h2 style="margin-top:16px">Decision dependencies</h2>'+deps();
+      }else if(tab==='q'){
+        const ans=Object.keys(S.qs).filter(n=>S.qs[n].answer);
+        h+=`<div class="view-head"><div><h2>Questions for the client</h2><p>Most important first. Answers are saved, then applied after you accept them in Approvals.</p></div><div class="row"><button type="button" onclick="cq(0)">Copy all</button><button type="button" onclick="cq(1)">Copy as email</button></div></div>`+
+        (typeof geminiQ==='function'?geminiQ():'')+
+        (qs.length?qs.map(q=>{const s=S.qs[q.n]||{};if(s.rm)return'';return`<div class="it" style="${s.res?'opacity:.55':''}">${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+q.tier)}<span class="sm">${q.slot}</span><div contenteditable style="margin-top:6px" onblur="S.qs[${q.n}]=Object.assign(S.qs[${q.n}]||{},{text:this.innerText})">${esc(qt(q))}</div>${s.answer?`<div class="it sm" style="margin:8px 0">${bg('C','ANSWER RECEIVED')}“${esc(s.answer)}” · ${s.st==='rejected'?'not accepted. Answer again if needed.':'saved. Accept it in Approvals to apply.'} <button type="button" onclick="selectView('rm')">Open Approvals →</button></div>`:''}<div class="row" style="margin-top:8px"><button type="button" onclick="cp1(${q.n})">Copy</button><button type="button" onclick="qa(${q.n},'res')">${s.res?'Unresolve':'Mark resolved'}</button><button type="button" onclick="qa(${q.n},'rm')">Remove</button></div><div class="row" style="margin-top:8px"><input placeholder="Type the client’s answer, then press Enter" aria-label="Client answer" onkeydown="event.keyCode==13&&this.nextSibling.click()"><button type="button" onclick="merge(this.previousSibling.value,${q.n})">${s.answer?'Update answer':'Save answer'}</button></div></div>`;}).join(''):'<div class="card"><p class="sm">No open questions.</p></div>')+(ans.length?'<h3 class="gh">Answered questions (stored)</h3>'+ans.map(n=>{const s=S.qs[n],done=sl[n-1].status==='Settled';return`<div class="it sm">${bg(done?'C':'U',done?'APPLIED':s.st==='rejected'?'NOT ACCEPTED':'WAITING FOR APPROVAL')}<b>${esc(T[n-1])}</b><br>Answer: “${esc(s.answer)}”</div>`;}).join(''):'');
+      }else if(tab==='rm'){
+        h+=`<div class="view-head"><div><h2>Approvals</h2><p>Review findings, replies, and conflicts before they enter the brief.</p></div></div>`+(typeof approvalsTab==='function'?approvalsTab():'');
+      }else if(tab==='est'){
+        h+=estTab();
+      }else if(tab==='pr'){
+        h+=`<div class="view-head"><div><h2>Build prompt</h2><p>Generate verified instructions for developers or AI coding tools.</p></div></div>`+(typeof promptTab==='function'?promptTab():'');
+      }else if(tab==='cl'){
+        h+=`<div class="view-head"><div><h2>Client Link &amp; Sign-off</h2><p>Collect client answers or confirmation without requiring an account.</p></div></div>`+(typeof linkTab==='function'?linkTab():'');
+      }else if(tab==='iv'){
+        h+=ivTab();
+      }else if(tab==='ai'){
+        h+=aiTab();
+      }
+
+      $('#wsx').innerHTML=h;
+      $('#wsx').hidden=false;
+      $('#try').hidden=true;
+      $('#how').hidden=true;
+      renderSidebarNav();
+      if(UI.rpOpen)renderRightPane();
+      syncShellChrome();
+    }
+
+    function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3500);}
+    function copy(s,m){(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(()=>toast(m),()=>{const a=document.createElement('textarea');a.value=s;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast(m)}catch(e){toast('Copy failed')}a.remove();});}
+    function copyBrief(){copy(briefText(),'Brief copied');}
+    function cp1(n){const q=qlist().find(x=>x.n===n);if(q)copy(qt(q),'Question copied');}
+    function cq(email){const l=qlist().filter(q=>!(S.qs[q.n]||{}).rm&&!(S.qs[q.n]||{}).res).map((q,i)=>(i+1)+'. '+qt(q)).join('\n');copy(email?'Hi,\n\nThanks for your request. Before I start, could you help me with a few questions?\n\n'+l+'\n\nOnce I have your answers I can confirm scope and timeline.\n\nBest regards':l,'Questions copied');}
+    function qa(n,k){const s=S.qs[n]=S.qs[n]||{};s[k]=!s[k];render();}
+    function analyse(){const t=$('#req').value.trim();if(!t){$('#err').textContent='Please paste a request first.';return;}$('#err').textContent='';RC=0;S={text:t,items:extract(t,'request'),hist:[],pending:[],edits:{},qs:{},msgs:[],tab:'req',time:new Date().toLocaleString()};S.items.forEach(i=>ev(i.cls==='C'?'Requirement extracted':'Flagged unclear','—',i.label,i.rid,'Original request',i.cls==='C'?'Evidence verified':'Needs clarification'));render();}
+    function merge(a,qn){const t=(typeof a==='string'?a:($('#rep')||{value:''}).value).trim();if(!t){toast('Type or paste the client’s message first');return;}const sl=slots(),ch=[];
+    const ri=extract(t,'reply');if(qn&&!ri.some(r=>r.slot===qn&&r.cls==='C'))ri.push(direct(t,qn));
+    ri.forEach(r=>{const ex=S.items.find(i=>i.key===r.key&&i.cls==='C'),s=sl[r.slot-1]||{status:'Settled',name:'Project information'};
+    if(r.cls==='U'){if(!S.items.some(i=>i.key===r.key))ch.push({type:'Still Unresolved',old:'—',r,why:r.intent&&r.intent!=='Explicit'?'Classified as '+r.intent+', not a confirmed requirement.':'The reply still uses vague wording.'});return;}
+    if(ex){const one=/^(deadline|budget|color|pagecount|type|objective)$/.test(r.key),rem=r.flags.includes('Excluded')&&!ex.flags.includes('Excluded'),diff=one&&ex.quote.toLowerCase()!==r.quote.toLowerCase();if(rem||diff||ex.flags.includes('Excluded')!==r.flags.includes('Excluded'))ch.push({type:rem?'Removed Requirement':diff?'Modified Requirement':'Contradiction',old:'“'+ex.quote+'” ('+ex.label+')',r,ex,why:rem?'The client now excludes something previously requested.':diff?'The reply changes a value that was already stated. The approved project stays unchanged until you accept.':'The reply conflicts with accepted information.'});return;}
+    ch.push({type:s.status==='Needs Clarification'?'Clarified':s.status==='Missing'?'Newly Confirmed':'Newly Introduced Topic',old:s.name+': '+s.status,r,scope:s.status==='Settled'&&[3,4,9,10,11].includes(r.slot),why:'New information from the reply, with its own quotation.'});});
+    if(qn){ch.forEach(c=>c.qn=qn);S.qs[qn]=Object.assign(S.qs[qn]||{},{answer:t,st:'received'});}
+    S.pending=S.pending.concat(ch.map(c=>({...c,id:(S.pid=(S.pid||0)+1)})));S.msgs.push({label:qn?'Answer: '+SL[qn-1]:'Client reply',text:t,t:new Date().toLocaleTimeString(),n:ch.length});ev('Client message received','—',qn?'Answer: '+SL[qn-1]:'Client reply','—','“'+t.slice(0,80)+'”','Awaiting review');
+    render();toast(qn?'Answer received and saved. Accept it in Approvals to apply.':ch.length?ch.length+' change(s) proposed. Review below.':'No recognisable change found. Try a fuller sentence, or answer a specific question.');}
+    function dec(id,ok){const c=S.pending.find(p=>p.id===id);if(!c)return;if(ok){if(c.ex){S.items=S.items.filter(i=>i!==c.ex);c.r.rid=c.ex.rid;c.r.ver=c.ex.ver.concat([{v:c.ex.ver.length+1,quote:c.r.quote,src:'reply',t:new Date().toLocaleTimeString()}]);}if(c.type==='Clarified'||c.type==='Newly Confirmed')S.items=S.items.filter(i=>!(i.slot===c.r.slot&&i.cls==='U'&&c.r.cls==='C'));S.items.push(c.r);}
+    if(c.qn&&S.qs[c.qn])S.qs[c.qn].st=ok?'applied':'rejected';
+    ev((ok?'Change accepted: ':'Change rejected: ')+c.type+(c.scope?' (scope expansion)':''),c.old,c.r.label,c.r.rid,'“'+c.r.quote+'”',ok?'Approved by user':'Rejected by user');S.pending=S.pending.filter(p=>p!==c);render();toast(ok?'Change accepted and applied':'Change rejected');}
+    function allm(ok){[...S.pending].forEach(c=>dec(c.id,ok));}
+
+    // Theme + Sidebar + Right PDF Panel UI controls
+    function effectiveTheme(){
+      const explicit=document.documentElement.dataset.theme;
+      if(explicit==='dark'||explicit==='light')return explicit;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+    }
+    function syncThemeUI(){
+      const cur=effectiveTheme();
+      $('#themeMenuLabel').textContent=cur==='dark'?'Switch to Light mode':'Switch to Dark mode';
+      $('#themeBtn').innerHTML=cur==='dark'
+        ?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+        :'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+    }
+    function toggleTheme(){
+      const next=effectiveTheme()==='dark'?'light':'dark';
+      document.documentElement.dataset.theme=next;
+      try{localStorage.setItem('br_theme',next);}catch(e){}
+      syncThemeUI();
+    }
+    $('#themeBtn').onclick=toggleTheme;
+    $('#themeMenuBtn').onclick=()=>{toggleTheme();$('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');};
+
+    if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+    $('#sbCloseBtn').onclick=()=>{$('#shell').classList.add('left-closed');syncShellChrome();};
+    $('#sbOpenBtn').onclick=()=>{$('#shell').classList.remove('left-closed');syncShellChrome();};
+    $('#backdrop').onclick=()=>{$('#shell').classList.add('left-closed');UI.rpOpen=false;UI.rpWide=false;syncShellChrome();};
+
+    $('#pdfToggleBtn').onclick=()=>toggleRightPane(UI.rpTab==='hs'?'br':UI.rpTab);
+    $('#histBtn').onclick=()=>toggleRightPane('hs');
+    $('#rpCloseBtn').onclick=()=>{UI.rpOpen=false;UI.rpWide=false;syncShellChrome();};
+    $('#rpWideBtn').onclick=()=>{UI.rpWide=!UI.rpWide;syncShellChrome();};
+    $('#rpCopyBtn').onclick=()=>S&&copyBrief();
+    $('#rpPrintBtn').onclick=()=>{if(!S)return;openRightPane('br');setTimeout(()=>window.print(),60);};
+    $('#aiModalClose').onclick=()=>$('#aiModal').hidden=true;
+    $('#aiModal').onclick=e=>{if(e.target===$('#aiModal'))$('#aiModal').hidden=true;};
+    document.querySelectorAll('.rp-tab').forEach(b=>b.onclick=()=>openRightPane(b.dataset.rp));
+
+    $('#userPill').onclick=e=>{
+      e.stopPropagation();
+      const pop=$('#userPop'),open=pop.hidden;
+      pop.hidden=!open;
+      $('#userPill').setAttribute('aria-expanded',String(open));
+    };
+    document.addEventListener('click',e=>{
+      if(!e.target.closest('.sb-footer')){$('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');}
+      if(!e.target.closest('.proj-row')){document.querySelectorAll('.proj-row.menu-open').forEach(r=>{r.classList.remove('menu-open');const m=r.querySelector('.proj-menu');if(m)m.hidden=true;});}
+    });
+    window.addEventListener('resize',syncShellChrome);
+    syncThemeUI();
+    syncShellChrome();
+
+    if(typeof document!=='undefined'&&document.getElementById('req')&&document.getElementById('req').addEventListener){
+      const ta=$('#req');
+      ta.oninput=()=>{$('#cnt').textContent=ta.value.length+' / 5000';try{localStorage.setItem('br_draft',ta.value)}catch(e){}};
+      $('#go').onclick=()=>analyse();
+      $('#ex').onclick=()=>{ta.value=EX[exi++%4];ta.oninput();};
+      $('#clr').onclick=()=>{ta.value='';ta.oninput();try{localStorage.removeItem('br_draft')}catch(e){}toast('Draft cleared');};
+      $('#iv0').onclick=()=>{RC=0;S={text:'',items:[],hist:[],pending:[],edits:{},qs:{},msgs:[],tab:'iv',time:new Date().toLocaleString()};ev('Interview started','—','Guided interview','—','Interview','Started by user');render();};
+      ta.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')analyse();};
+      try{const d=localStorage.getItem('br_draft');if(d){ta.value=d;ta.oninput();}}catch(e){}
+    }
+  </script>
+  <script src="/static/backend.js"></script>
+</body>
+</html>

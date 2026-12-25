@@ -26,14 +26,33 @@ Open http://127.0.0.1:5000 (or double-click `run.bat`).
 
 The demo password is shown on the sign-in page on purpose. Never reuse a real password for it.
 
+## Setup on macOS / Linux (Python 3.10+)
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env    # set GEMINI_API_KEY, GEMINI_MODEL, DEMO_PASSWORD
+python app.py
+```
+Open http://127.0.0.1:5000.
+
 ## Tests
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
 ```
-28 tests cover accounts, CSRF, project isolation, quote checks, rejected and pending exclusion, contradictions,
-link expiry and revocation, empty and very long input, and Gemini failure. Gemini is replaced by a stand-in.
+38 tests cover accounts, CSRF, project isolation, quote checks, rejected and pending exclusion, contradictions,
+link expiry and revocation, sign-off receipts, estimator state persistence, file text extraction, empty/very long input,
+and Gemini failure fallback. Gemini is replaced by a stand-in in automated tests.
 
-**Not tested:** real Gemini calls, Gunicorn, Railway, Windows, real phones, and browsers other than headless Chromium.
+**Not tested:** real Gemini calls in CI, Gunicorn, Railway, Windows, real phones, and browsers other than headless Chromium.
+
+## Recent UI & Feature Upgrades
+- **ChatGPT/Claude-inspired 3-pane dashboard** (`static/styles.css`, `static/index.html`, `static/backend.js`) with Dark/Light mode, collapsible left sidebar (with `⋮` project Rename/Delete menus), bottom-left account popover, and a collapsible PDF-style right split pane (`Brief`, `Summary`, `Messages`, `Readiness`, `History`).
+- **Effort, Pricing & Milestones Estimator** (`Estimate & Quote` view) with currency selector (`$`, `₹`, `€`, `£`), hourly rate, buffer %, editable scope items, milestones, and optional branding in the printable Project Brief PDF.
+- **Brief edit reset:** Manually edited Brief sections show **Edited · Reset** and a **Reset all** banner so you can pull newly approved items back in one click.
+- **AI Status pill & File upload:** Topbar badge shows `Gemini AI: Active` vs `Rule Mode`, and the composer supports attaching `.txt`, `.md`, `.csv`, `.json`, `.docx`, and text-based `.pdf` files (up to 200 KB).
+- **Improved rule extraction:** Fixed `so that` / `in order to` objective capture, clause-level intent (`maybe` no longer poisons numbers in other clauses), trailing comma trimming on budgets, Slots 6–10 inside Project Brief, stricter `Ready to Build` gate checks, and expanded Guided Interview categories (`SaaS / Web application`, `Gaming / Community platform`).
+- **Styled Client Link & Sign-off pages** (`static/client.html`, `static/client.js`) with Dark/Light mode, interactive `Minimal`/`Bold`/`Corporate` previews, Date/Duration pickers, optional signer name/email, printable **Sign-off Receipt**, and 1-click invite message copy.
 
 ## Changes in this round
 - Accounts, secure sessions, CSRF protection, login rate limit, per-user projects, demo account.

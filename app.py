@@ -293,8 +293,8 @@ def create_app(db=None):
         s, v = d.get('state'), d.get('version')
         if not isinstance(s, dict) or type(v) is not int:
             abort(400, 'state and version required')
-        keep = {k: s[k] for k in ('edits', 'qs', 'iv', 'ticks', 'prompt') if k in s}
-        for k in ('edits', 'qs', 'iv', 'ticks'):
+        keep = {k: s[k] for k in ('edits', 'qs', 'iv', 'ticks', 'prompt', 'est') if k in s}
+        for k in ('edits', 'qs', 'iv', 'ticks', 'est'):
             if k in keep and not isinstance(keep[k], dict):
                 abort(400, 'Bad state.')
         if 'iv' in keep:
@@ -313,6 +313,22 @@ def create_app(db=None):
         store.insert('versions', project_id=p['id'], version=v + 1, state=j)
         store.run('DELETE FROM versions WHERE project_id=? AND version<=?', p['id'], v - 49)
         return jsonify(version=v + 1)
+
+    @app.post('/api/extract-file')
+    @signed_in
+    def extract_file():
+        limit(f'file:{g.user["id"]}', 20, 600)
+        f = request.files.get('file')
+        if not f or not f.filename:
+            abort(400, 'Please choose a file to upload.')
+        raw = f.read(200 * 1024 + 1)
+        if len(raw) > 200 * 1024:
+            abort(400, 'File is too large. Maximum upload size is 200 KB.')
+        try:
+            text, truncated = checks.extract_doc_text(f.filename, raw, MAX_TEXT)
+        except ValueError as e:
+            abort(400, str(e))
+        return jsonify(text=text, truncated=truncated, filename=checks.clean(f.filename, 120))
 
     # ---------- sources and AI ----------
     @app.post('/api/projects/<int:pid>/sources')
@@ -619,7 +635,10 @@ def create_app(db=None):
 
     @app.post('/api/c/s/<token>')
     def signoff_submit(token):
-        s, got = live_signoff(token), body().get('answers')
+        d = body()
+        s, got = live_signoff(token), d.get('answers')
+        signer_name = checks.clean(d.get('signer_name', ''), 120)
+        signer_email = checks.clean(d.get('signer_email', ''), 120)
         lines, pid = json.loads(s['lines']), s['project_id']
         if not isinstance(got, list) or len(got) != len(lines) or not all(
                 isinstance(a, dict) and type(a.get('ok')) is bool and isinstance(a.get('comment', ''), str)
@@ -627,7 +646,12 @@ def create_app(db=None):
             abort(400, 'Mark every line Yes or No. Comments are limited to 1000 characters.')
         done = [dict(l, ok=a['ok'], comment=checks.clean(a.get('comment'), 1000)) for l, a in zip(lines, got)]
         now = time.time()
-        record = json.dumps({'date': utc(now), 'lines': done, 'open': json.loads(s['open'])})
+        rec_obj = {'date': utc(now), 'lines': done, 'open': json.loads(s['open'])}
+        if signer_name:
+            rec_obj['signer_name'] = signer_name
+        if signer_email:
+            rec_obj['signer_email'] = signer_email
+        record = json.dumps(rec_obj)
         if not store.run('UPDATE signoffs SET signed=?,record=? WHERE id=? AND signed IS NULL AND revoked=0', now, record, s['id']):
             abort(409, 'This sign-off was already submitted.')
         for l in done:
@@ -640,7 +664,7 @@ def create_app(db=None):
                              quote='', flags='[]', question='', source='Sign-off', engine='client', status='pending',
                              note=note, created=now)
         store.log(pid, 'Sign-off submitted', src='Sign-off', status='Recorded')
-        return jsonify(ok=True)
+        return jsonify(ok=True, record=rec_obj)
 
     # ---------- demo ----------
     def seed_demo(uid):

@@ -1,6 +1,6 @@
 // The server is the source of truth. This file loads its state into the existing views.
 (()=>{
-let csrf='',me=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false;
+let csrf='',me=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false;
 const api=async(url,method='GET',data)=>{
   const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data&&JSON.stringify(data)});
   const j=await r.json().catch(()=>({error:'The server did not answer. Your text is still here; try again.'}));
@@ -13,7 +13,7 @@ async function busy(message,fn){
   try{await fn()}catch(e){toast(e.message==='Failed to fetch'?'No connection. Your text is still here; try again.':e.message)}
   finally{working=false;$('#busy').hidden=true}
 }
-const local=()=>JSON.stringify({edits:S.edits,qs:S.qs,iv:S.iv,ticks:S.ticks,prompt:S.prompt});
+const local=()=>JSON.stringify({edits:S.edits,qs:S.qs,iv:S.iv,ticks:S.ticks,prompt:S.prompt,est:S.est});
 function flush(){
   clearTimeout(timer);
   chain=chain.then(async()=>{
@@ -35,6 +35,7 @@ function load(p,tab){
   const st=p.state||{},acc=p.accepted.map(asItem);
   S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,trail:keep.trail,signUrl:keep.signUrl,
     edits:keep.edits||st.edits||{},qs:keep.qs||st.qs||{},iv:keep.iv||st.iv,ticks:keep.ticks||st.ticks||{},
+    est:keep.est!==undefined?keep.est:st.est,
     prompt:keep.prompt!==undefined?keep.prompt:st.prompt,promptNote:keep.promptNote,note:keep.note,linkUrl:keep.linkUrl,suggested:keep.suggested,
     items:acc.filter(i=>i.kind!=='missing'),gaps:acc.filter(i=>i.kind==='missing'),pending:[],tab:tab||keep.tab||'req'};
   if(!keep.items)saved=local();
@@ -47,7 +48,14 @@ function load(p,tab){
         x.kind==='missing'?'Needed for the brief but not found. Accepting records it as an open question.':
         x.kind==='unclear'?'Vague wording. Accepting records it as unclear, not as a requirement.':'Waiting for your approval.'};});
   $('#req').value=p.text||localStorage.getItem('br_draft')||'';$('#cnt').textContent=$('#req').value.length+' / 5000';
-  if(p.text||p.accepted.length||p.pending.length||p.messages.length||S.iv||S.tab==='iv')render();else{$('#wsx').hidden=true}
+  renderProjectList();
+  if(hasWork()){
+    render();
+  }else{
+    $('#wsx').hidden=true;$('#wsx').innerHTML='';
+    $('#try').hidden=false;$('#how').hidden=false;
+    renderSidebarNav();syncShellChrome();
+  }
 }
 
 const baseRender=render;
@@ -73,15 +81,15 @@ window.evidence=i=>i.flags.includes('Selection')?'Client’s selection (not thei
 window.approvalsTab=()=>{
   const card=c=>{const r=c.r;return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(r.src))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
     <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm">Original: ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${r.asked?`<div class="sm">Question: ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
-    ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:6px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
-    `<div class="row" style="margin-top:6px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button></div>`}</div>`};
-  return`${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:8px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<p>Nothing is waiting for approval.</p>'}
+    ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:8px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
+    `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button></div>`}</div>`};
+  return`${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
   <div class="card"><h2>Paste the client’s latest reply</h2><textarea id="rep" maxlength="5000" aria-label="Client reply" placeholder="e.g. The deadline is next week."></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="merge()">Analyse reply</button></div></div>`;
 };
 
 window.checklist=()=>{
   const d=S.items.filter(i=>i.cls==='C'&&!i.flags.includes('Excluded')&&(i.slot===3||i.key.startsWith('feat:')));
-  return`<div class="card" style="margin-bottom:12px"><h2>Deliverables checklist</h2>${d.length?d.map(i=>`<label class="ck"><input type="checkbox" data-k="${esc(i.key)}" ${S.ticks[i.key]?'checked':''} onchange="tick(this)">${esc(i.label.replace(/^[^:]+: /,''))}</label>`).join(''):'<p class="sm">Approve pages or features to build the checklist.</p>'}<button onclick="draftOverview()">Draft overview with Gemini</button></div>`;
+  return`<div style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--pdf-border)"><h3 style="margin:0 0 8px;font-size:14px">Deliverables checklist</h3>${d.length?d.map(i=>`<label class="ck"><input type="checkbox" data-k="${esc(i.key)}" ${S.ticks[i.key]?'checked':''} onchange="tick(this)"><span>${esc(i.label.replace(/^[^:]+: /,''))}</span></label>`).join(''):'<p class="sm">Approve pages or features to build the checklist.</p>'}<button type="button" class="no-print" style="margin-top:6px" onclick="draftOverview()">Draft overview with Gemini</button></div>`;
 };
 window.tick=box=>{S.ticks[box.dataset.k]=box.checked;flush()};
 window.draftOverview=()=>busy('Asking Gemini…',async()=>{
@@ -91,20 +99,27 @@ window.draftOverview=()=>busy('Asking Gemini…',async()=>{
   S.edits['Project Overview']=m[1].replace(/^- /gm,'• ');render();toast('AI wording added. Review and edit it.');
 });
 
-window.geminiQ=()=>`<div class="row" style="margin-bottom:8px"><button onclick="askGemini()">Suggest a question with Gemini</button></div>${S.suggested?`<div class="it">${bg('U','AI Suggestion')}<b>${esc(S.suggested.question)}</b><div class="sm">${esc(S.suggested.why)}</div><div class="row" style="margin-top:6px"><input placeholder="Client’s answer" aria-label="Client answer to the AI question"><button onclick="merge(this.previousSibling.value,S.suggested.slot||4)">Save answer</button></div></div>`:''}`;
+window.geminiQ=()=>`<div class="row" style="margin-bottom:12px"><button type="button" onclick="askGemini()">Suggest a question with Gemini</button></div>${S.suggested?`<div class="it">${bg('U','AI Suggestion')}<b>${esc(S.suggested.question)}</b><div class="sm">${esc(S.suggested.why)}</div><div class="row" style="margin-top:8px"><input placeholder="Client’s answer" aria-label="Client answer to the AI question"><button type="button" onclick="merge(this.previousSibling.value,S.suggested.slot||4)">Save answer</button></div></div>`:''}`;
 window.askGemini=()=>busy('Asking Gemini…',async()=>{await flush();S.suggested=await api('/api/projects/'+pid+'/question','POST',{});render()});
 
-window.promptTab=()=>`<div class="card"><h2>Build prompt</h2><p class="sm">Only approved items become instructions. Open points are listed under DO NOT GUESS. You can edit the text before copying.</p>${S.promptNote?`<p class="U sm">${esc(S.promptNote)}</p>`:''}<textarea style="min-height:360px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea><div class="row" style="margin-top:8px"><button class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button><button onclick="regen(true)">Generate with Gemini wording</button><button onclick="copy(S.prompt||'','Prompt copied')">Copy</button></div></div>${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
+window.promptTab=()=>`<div class="card"><h2>Generated instructions</h2><p class="sm">Only approved items become instructions. Open points are listed under DO NOT GUESS. You can edit the text before copying.</p>${S.promptNote?`<p class="U sm">${esc(S.promptNote)}</p>`:''}<textarea style="min-height:340px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea><div class="row" style="margin-top:10px"><button class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button><button onclick="regen(true)">Generate with Gemini wording</button><button onclick="copy(S.prompt||'','Prompt copied')">Copy</button></div></div>${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
 window.regen=ai=>busy(ai?'Asking Gemini…':'Building…',async()=>{
   if(S.prompt&&!confirm('Replace the current prompt, including your edits?'))return;
   const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});S.prompt=r.prompt;S.trail=r.trail;S.promptNote=r.note;render();
 });
 
+window.copyInvite=(url,kind)=>{
+  const name=(S&&S.name)||'your project';
+  const msg=kind==='signoff'
+    ?`Hi,\n\nI’ve prepared the confirmation brief for "${name}". Please review and confirm each line at this private link:\n${url}\n\nThank you!`
+    :`Hi,\n\nBefore I confirm scope and timeline for "${name}", could you answer a few quick questions at this private link (no login needed)?\n${url}\n\nThank you!`;
+  copy(msg,'Invite message copied');
+};
 window.linkTab=()=>{
   const qs=linkQs();
-  return`<div class="card"><h2>Send questions to the client</h2><p class="sm">The client needs no account and sees only the project name and the ticked questions. Their answers wait for your approval.</p>${qs.map(q=>`<label class="ck"><input type="checkbox" class="lq" data-n="${q.n}">${esc(qt(q))}</label>`).join('')||'<p class="sm">No open questions.</p>'}<div class="row"><label>Expires in <select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button class="p" onclick="makeLink()">Create link</button></div>
-  ${S.linkUrl?`<div class="it" style="margin-top:10px"><b>Copy this link now. It is shown only once.</b><div><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--cy)">${esc(S.linkUrl)}</a></div><button onclick="copy(S.linkUrl,'Link copied')">Copy link</button></div>`:''}</div>
-  <h3 class="gh">Links</h3>${S.links.map(l=>`<div class="it sm">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')||'<p class="sm">None yet.</p>'}<button onclick="openProject(${pid},'rm')">Check for new answers</button>${signCard()}`;
+  return`<div class="card"><h2>Send questions to the client</h2><p class="sm">The client needs no account and sees only the project name and the ticked questions. Their answers wait for your approval.</p>${qs.map(q=>`<label class="ck"><input type="checkbox" class="lq" data-n="${q.n}"><span>${esc(qt(q))}</span></label>`).join('')||'<p class="sm">No open questions.</p>'}<div class="row" style="margin-top:10px"><label class="sm">Expires in <select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button class="p" onclick="makeLink()">Create link</button></div>
+  ${S.linkUrl?`<div class="it" style="margin-top:10px"><b>Copy this link now. It is shown only once.</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}</div>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Links</h2><button class="sp" onclick="openProject(${pid},'rm')">Check for new answers</button></div>${S.links.map(l=>`<div class="it sm">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')||'<p class="sm" style="margin:0">None yet.</p>'}</div>${signCard()}`;
 };
 window.makeLink=()=>{
   const chosen=[...document.querySelectorAll('.lq:checked')].map(x=>{const q=linkQs().find(q=>q.n==x.dataset.n);return{slot:q.n,text:qt(q)}});
@@ -120,9 +135,9 @@ const linkQs=()=>{
     .forEach(i=>qs.some(q=>q.n===i.slot)||qs.push({n:i.slot,q:i.slot===5?'Which design style do you mean?':'By what date, or within how long?'}));
   return qs;
 };
-const signCard=()=>`<div class="card"><h2>Client sign-off</h2><p class="sm">Sends approved lines, and lists open points as not agreed. A confirmation record, not a legal signature.</p><button class="p" onclick="makeSign()">Create sign-off link (7 days)</button>${S.signUrl?`<div class="it"><b>Shown only once:</b> ${esc(S.signUrl)} <button onclick="copy(S.signUrl,'Link copied')">Copy link</button></div>`:''}
+const signCard=()=>`<div class="card"><h2>Client sign-off</h2><p class="sm">Sends approved lines, and lists open points as not agreed. A confirmation record, not a legal signature.</p><button class="p" onclick="makeSign()">Create sign-off link (7 days)</button>${S.signUrl?`<div class="it" style="margin-top:10px"><b>Shown only once:</b><div style="margin:4px 0"><a href="${esc(S.signUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.signUrl)}</a></div><div class="row"><button onclick="copy(S.signUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.signUrl,'signoff')">Copy invite message</button></div></div>`:''}
 ${S.changes.length?`<h3 class="gh">Changed after sign-off</h3><p class="sm">Approve changes, then send a new sign-off.</p>${S.changes.map(c=>`<div class="it sm"><b>Agreed:</b> ${esc(c.agreed)}<br><b>Now:</b> ${esc(c.now)}</div>`).join('')}`:''}
-${S.signoffs.map(s=>s.signed?`<details class="it sm"><summary>Locked record, ${esc(s.signed)}</summary>${s.record.lines.map(l=>`<div>${l.ok?'Yes':'No'}: ${esc(l.text)} ${esc(l.comment)}</div>`).join('')}${s.record.open.map(o=>`<div>Not agreed: ${esc(o)}</div>`).join('')}</details>`:`<div class="it sm">${s.revoked?'Revoked':s.expired?'Expired':`Waiting for client <button onclick="revokeSign(${s.id})">Revoke</button>`}</div>`).join('')}</div>`;
+${S.signoffs.map(s=>s.signed?`<details class="it sm" style="margin-top:8px"><summary>Locked record, ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary>${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${s.record.lines.map(l=>`<div>${l.ok?'Yes':'No'}: ${esc(l.text)} ${esc(l.comment)}</div>`).join('')}${s.record.open.map(o=>`<div>Not agreed: ${esc(o)}</div>`).join('')}</details>`:`<div class="it sm" style="margin-top:8px">${s.revoked?'Revoked':s.expired?'Expired':`Waiting for client <button onclick="revokeSign(${s.id})">Revoke</button>`}</div>`).join('')}</div>`;
 window.makeSign=()=>busy('Creating link…',async()=>{await flush();const r=await api('/api/projects/'+pid+'/signoffs','POST',{days:7});S.signUrl=location.origin+r.path;load(r.project)});
 window.revokeSign=id=>{if(confirm('Revoke this sign-off link?'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/signoffs/'+id,'DELETE');S.signUrl='';load(r.project)})};
 
@@ -156,7 +171,7 @@ analyse=function(){
     await flush();
     if(!pid||(S&&S.text&&S.text!==t))await create(t.slice(0,40));
     await send({kind:'message',text:t,candidates:rulesFor(t,'request')},'rm');
-    localStorage.removeItem('br_draft');$('#wsx').scrollIntoView();
+    localStorage.removeItem('br_draft');
   });
 };
 merge=function(a,qn){
@@ -184,7 +199,7 @@ ivAns=function(id,o,txt){
   busy('Saving your answer…',async()=>{
     await flush();
     await send({kind:'interview',text,question:q.text,qid:id,slot,choice:o!=null,candidates:c},'iv');
-    const v=S.iv;if(id==='cat')v.cat=o!=null?['food','ecom','portfolio','edu'][o]:(catText(text)||'biz');
+    const v=S.iv;if(id==='cat')v.cat=o!=null?['food','ecom','portfolio','edu','saas','game'][o]:(catText(text)||'biz');
     if(id==='design')v.fu.design=c.some(r=>r.cls==='U');if(id==='design_fu')v.fu.design=false;
     v.ans[id]={opt:o,text};if(!v.order.includes(id))v.order.push(id);v.view=null;prune();render();await flush();
   });
@@ -193,33 +208,187 @@ ivStop=function(){S.iv.stopped=true;render();toast('Interview paused. Your answe
 ivSkip=function(id){const v=S.iv;v.ans[id]={skipped:true,text:'Skipped'};if(!v.order.includes(id))v.order.push(id);v.view=null;render()};
 
 // ---------- projects ----------
-function blank(){S=null;pid=null;$('#wsx').hidden=true;$('#wsx').innerHTML='';$('#req').value=localStorage.getItem('br_draft')||''}
+function renderProjectList(){
+  const box=$('#projList');
+  if(!box)return;
+  if(!allProjects.length){box.innerHTML='<div class="sm" style="padding:6px 10px">No projects yet</div>';return;}
+  box.innerHTML=allProjects.map(p=>`
+    <div class="proj-row ${p.id===pid?'on':''}" data-pid="${p.id}">
+      <button type="button" class="proj-btn" onclick="openProject(${p.id})">${esc(p.name)}</button>
+      <button type="button" class="proj-more" aria-label="Project options" onclick="toggleProjMenu(event,${p.id})">⋯</button>
+      <div class="proj-menu" hidden>
+        <button type="button" onclick="renameProject(${p.id})">Rename</button>
+        <button type="button" class="danger" onclick="deleteProject(${p.id})">Delete</button>
+      </div>
+    </div>`).join('');
+}
+window.toggleProjMenu=(e,id)=>{
+  e.stopPropagation();
+  document.querySelectorAll('.proj-row').forEach(r=>{
+    const m=r.querySelector('.proj-menu');
+    if(Number(r.dataset.pid)===id){const open=m.hidden;m.hidden=!open;r.classList.toggle('menu-open',open);}
+    else{m.hidden=true;r.classList.remove('menu-open');}
+  });
+};
+
+function blank(){
+  S=null;pid=null;$('#wsx').hidden=true;$('#wsx').innerHTML='';
+  $('#req').value=localStorage.getItem('br_draft')||'';
+  $('#cnt').textContent=$('#req').value.length+' / 5000';
+  if(me){$('#try').hidden=false;$('#how').hidden=false;}
+  renderProjectList();renderSidebarNav();syncShellChrome();
+}
 async function list(){
   const {projects}=await api('/api/projects');
-  $('#plist').innerHTML=(projects.length?'':'<option value="">No projects yet</option>')+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
-  if(pid)$('#plist').value=pid;
+  allProjects=projects;
+  $('#plist').innerHTML='<option value="">'+(projects.length?'New / unsaved request':'No projects yet')+'</option>'+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#plist').value=pid||'';
+  renderProjectList();
   return projects;
 }
 async function create(name){const p=await api('/api/projects','POST',{name});S=null;pid=null;load(p,'req');await list()}
-window.openProject=(id,tab)=>busy('Loading…',async()=>{await flush();const p=await api('/api/projects/'+id);if(pid!==id)S=null;load(p,tab);$('#plist').value=id});
-$('#plist').onchange=e=>e.target.value&&openProject(Number(e.target.value));
-$('#pnew').onclick=()=>{const n=prompt('Project name');if(n&&n.trim())busy('Creating…',async()=>{await flush();localStorage.removeItem('br_draft');await create(n.trim())})};
-$('#pren').onclick=()=>{if(!pid)return toast('Open a project first');const n=prompt('New name',S.name);if(n&&n.trim())busy('Renaming…',async()=>{load(await api('/api/projects/'+pid,'PATCH',{name:n.trim()}));await list()})};
-$('#pdel').onclick=()=>{if(!pid)return toast('Open a project first');if(confirm('Delete “'+S.name+'” with all its messages, approvals and links? This cannot be undone.'))busy('Deleting…',async()=>{clearTimeout(timer);await chain;await api('/api/projects/'+pid,'DELETE',{confirm:true});localStorage.removeItem('br_reply_'+pid);blank();const p=await list();if(p.length)load(await api('/api/projects/'+p[0].id),'req')})};
-$('#preset').onclick=()=>{if(confirm('Reset the shared demo to its sample project?'))busy('Resetting…',async()=>{clearTimeout(timer);await api('/api/demo/reset','POST',{});blank();await enter()})};
-$('#iv0').onclick=()=>busy('Starting…',async()=>{await flush();await create('Guided interview');S.iv={ans:{},order:[],fu:{}};S.tab='iv';render();$('#wsx').scrollIntoView()});
+window.openProject=(id,tab)=>busy('Loading…',async()=>{
+  await flush();
+  const p=await api('/api/projects/'+id);
+  if(pid!==id)S=null;
+  load(p,tab);
+  $('#plist').value=id;
+  if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+});
+window.renameProject=id=>{
+  const target=allProjects.find(x=>x.id===id);
+  if(!target)return toast('Open a project first');
+  const n=prompt('New name',target.name);
+  if(n&&n.trim())busy('Renaming…',async()=>{
+    const p=await api('/api/projects/'+id,'PATCH',{name:n.trim()});
+    if(pid===id)load(p);
+    await list();
+  });
+};
+window.deleteProject=id=>{
+  const target=allProjects.find(x=>x.id===id);
+  if(!target)return toast('Open a project first');
+  if(confirm('Delete “'+target.name+'” with all its messages, approvals and links? This cannot be undone.'))busy('Deleting…',async()=>{
+    clearTimeout(timer);await chain;
+    await api('/api/projects/'+id,'DELETE',{confirm:true});
+    localStorage.removeItem('br_reply_'+id);
+    if(pid===id)blank();
+    const p=await list();
+    if(pid===null&&p.length)load(await api('/api/projects/'+p[0].id),'req');
+  });
+};
 
-// ---------- session ----------
-function show(signedIn){$('#auth').hidden=signedIn;['#pbar','#try','#how'].forEach(x=>$(x).hidden=!signedIn);if(!signedIn){$('#wsx').hidden=true;$('#who').textContent=''}}
-async function showAuth(){me=null;clearTimeout(timer);S=null;pid=null;$('#wsx').innerHTML='';const m=await api('/api/me');csrf=m.csrf;show(false);
-  $('#demobox').hidden=!m.demo;if(m.demo)$('#democred').textContent='Username: '+m.demo.username+' · Password: '+m.demo.password}
-async function enter(){
-  const m=await api('/api/me');csrf=m.csrf;if(!m.user)return showAuth();me=m.user;show(true);
-  $('#who').innerHTML=`${esc(me)} <button id="out">Sign out</button>`;
-  $('#out').onclick=()=>busy('Signing out…',async()=>{await flush();await api('/api/logout','POST',{});Object.keys(localStorage).filter(k=>k.startsWith('br_')).forEach(k=>localStorage.removeItem(k));$('#req').value='';await showAuth()});
-  $('#preset').hidden=me!=='demo';
-  const p=await list();if(p.length){load(await api('/api/projects/'+p[0].id),'req')}else blank();
+$('#plist').onchange=e=>e.target.value&&openProject(Number(e.target.value));
+$('#pnew').onclick=()=>busy('Starting new project…',async()=>{
+  await flush();
+  localStorage.removeItem('br_draft');
+  blank();
+  $('#plist').value='';
+  if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+  $('#req').focus();
+});
+$('#pren').onclick=()=>pid?renameProject(pid):toast('Open a project first');
+$('#pdel').onclick=()=>pid?deleteProject(pid):toast('Open a project first');
+$('#preset').onclick=()=>{
+  $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
+  if(confirm('Reset the shared demo to its sample project?'))busy('Resetting…',async()=>{clearTimeout(timer);await api('/api/demo/reset','POST',{});blank();await enter()});
+};
+$('#iv0').onclick=()=>busy('Starting…',async()=>{
+  await flush();await create('Guided interview');
+  S.iv={ans:{},order:[],fu:{}};S.tab='iv';render();
+  if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
+});
+
+// ---------- session & ChatGPT-style bottom-left profile ----------
+function updateProfileUI(){
+  const av=$('#userAvatar'),nm=$('#userName'),sub=$('#userSub'),head=$('#userPopHead'),out=$('#outMenuBtn');
+  if(me){
+    const initials=me.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()||'U';
+    av.textContent=initials;
+    nm.textContent=me;
+    sub.textContent=me==='demo'?'Shared demo account':'Signed in';
+    head.textContent='Signed in as '+me;
+    out.hidden=false;
+    $('#who').textContent=me;
+  }else{
+    av.textContent='?';
+    nm.textContent='Guest';
+    sub.textContent='Sign in to save projects';
+    head.textContent='Not signed in';
+    out.hidden=true;
+    $('#who').textContent='';
+  }
 }
+
+function updateAIStatus(on){
+  hasGemini=Boolean(on);
+  const pill=$('#aiStatusPill'),dot=$('#aiDot'),txt=$('#aiText');
+  if(!pill)return;
+  pill.hidden=!me;
+  dot.className='dot '+(hasGemini?'ok':'warn');
+  txt.textContent=hasGemini?'Gemini AI: Active':'Rule Mode';
+}
+
+$('#aiStatusPill').onclick=()=>{
+  $('#aiModalBody').innerHTML=hasGemini
+    ?`<div class="it"><span class="b C">ACTIVE</span><b>Gemini AI extraction &amp; drafting are enabled</b><p class="sm" style="margin:6px 0 0">Your server has <code>GEMINI_API_KEY</code> and <code>GEMINI_MODEL</code> configured. Every AI output still passes Python quote verification before entering Approvals.</p></div>`
+    :`<div class="it"><span class="b U">NO API KEY</span><b>Running in built-in Rule Mode</b><p class="sm" style="margin:6px 0 0">Rule Mode works offline using regex extraction. For full natural-language extraction (e.g. complex SaaS/gaming requests, AI follow-up questions, and AI overview drafting), add your key from Google AI Studio to <code>.env</code>:</p><pre style="background:var(--bg-elevated);padding:10px;border-radius:8px;overflow:auto;margin:8px 0">GEMINI_API_KEY=your_key_here\nGEMINI_MODEL=gemini-2.5-flash</pre><p class="sm" style="margin:0">Then restart the Flask server.</p></div>`;
+  $('#aiModal').hidden=false;
+};
+
+$('#attachBtn').onclick=()=>$('#fileIn').click();
+$('#fileIn').onchange=e=>{
+  const file=e.target.files&&e.target.files[0];
+  e.target.value='';
+  if(!file)return;
+  busy('Reading '+file.name+'…',async()=>{
+    const fd=new FormData();fd.append('file',file);
+    const r=await fetch('/api/extract-file',{method:'POST',headers:{'X-CSRF-Token':csrf},body:fd});
+    const j=await r.json().catch(()=>({error:'Failed to read file.'}));
+    if(!r.ok)throw Error(j.error||'Failed to read file.');
+    $('#req').value=j.text;$('#cnt').textContent=j.text.length+' / 5000';
+    localStorage.setItem('br_draft',j.text);
+    toast(j.truncated?'Loaded first 5,000 chars from '+j.filename:'Loaded '+j.filename+'. Click Analyse Request.');
+  });
+};
+
+function show(signedIn){
+  $('#auth').hidden=signedIn;
+  $('#topSignInBtn').hidden=signedIn;
+  ['#sbPrimary','#sbProjectsWrap','#pbar','#try','#how'].forEach(x=>$(x).hidden=!signedIn);
+  if(!signedIn){
+    $('#wsx').hidden=true;$('#wsx').innerHTML='';
+    $('#sbWorkspace').hidden=true;
+  }
+  updateAIStatus(hasGemini);
+  updateProfileUI();
+  syncShellChrome();
+}
+
+async function showAuth(){
+  me=null;clearTimeout(timer);S=null;pid=null;allProjects=[];
+  $('#wsx').innerHTML='';
+  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);show(false);
+  $('#demobox').hidden=!m.demo;
+  if(m.demo)$('#democred').textContent='Username: '+m.demo.username+' · Password: '+m.demo.password;
+}
+
+async function enter(){
+  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);if(!m.user)return showAuth();me=m.user;show(true);
+  $('#preset').hidden=me!=='demo';
+  const p=await list();
+  if(p.length){load(await api('/api/projects/'+p[0].id),'req');}
+  else blank();
+}
+
+$('#outMenuBtn').onclick=()=>busy('Signing out…',async()=>{
+  $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
+  await flush();await api('/api/logout','POST',{});
+  Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
+  $('#req').value='';await showAuth();
+});
+$('#topSignInBtn').onclick=()=>$('#user').focus();
+
 async function signIn(url,username,password){
   $('#autherr').textContent='';
   try{const r=await api(url,'POST',{username,password});csrf=r.csrf;$('#pass').value='';await enter()}catch(e){$('#autherr').textContent=e.message}
