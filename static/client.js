@@ -1,6 +1,7 @@
 (async () => {
   const sign = location.pathname.startsWith('/s/');
-  const url = '/api/c/' + (sign ? 's/' : '') + encodeURIComponent(location.pathname.split('/').pop());
+  const cr = location.pathname.startsWith('/cr/');
+  const url = '/api/c/' + (sign ? 's/' : cr ? 'cr/' : '') + encodeURIComponent(location.pathname.split('/').pop());
   const f = document.getElementById('f');
   const receipt = document.getElementById('receipt');
   const msg = document.getElementById('msg');
@@ -71,9 +72,42 @@
       receipt.hidden = false;
       return;
     }
+    if (cr && d.decided) {
+      const card = el(receipt, 'div', { className: 'card' });
+      el(card, 'span', { className: d.decision === 'approved' ? 'badge' : 'badge warn', textContent: d.decision === 'approved' ? 'APPROVED' : 'DECLINED' });
+      el(card, 'h2', { textContent: d.title, style: 'margin-top:4px' });
+      el(card, 'p', { textContent: 'This change request was ' + d.decision + ' on ' + d.decided + (d.signer_name ? ' by ' + d.signer_name : '') + '.' });
+      receipt.hidden = false;
+      return;
+    }
 
     let getBody;
-    if (sign) {
+    if (cr) {
+      add('p', 'A scope addition was requested beyond the original agreement. Review the extra items and estimated effort/cost below before approving or declining.', 'lead');
+      const impact = add('div', '', 'card');
+      el(impact, 'span', { className: 'badge warn', textContent: 'SCOPE CHANGE IMPACT' });
+      el(impact, 'h2', { textContent: d.title, style: 'margin-top:4px' });
+      el(impact, 'p', { textContent: 'Impact: +' + d.delta_hours + ' hrs · +' + d.currency + d.delta_cost, style: 'font-weight:700;margin:6px 0' });
+      if (d.message) el(impact, 'p', { textContent: 'Request: “' + d.message + '”', style: 'color:var(--mu);font-style:italic' });
+      (d.items || []).forEach(it => {
+        const row = el(impact, 'div', { style: 'padding:6px 0;border-top:1px solid var(--bd)' });
+        el(row, 'div', { textContent: '• ' + it.label + ' (+' + it.est_hours + ' hrs)', style: 'font-weight:600' });
+        if (it.quote) el(row, 'div', { textContent: 'Quote: “' + it.quote + '”', style: 'color:var(--mu);font-size:13px' });
+      });
+      if ((d.baseline || []).length) {
+        const base = add('div', '', 'card');
+        el(base, 'h2', { textContent: 'Previously agreed scope', style: 'margin-top:0' });
+        d.baseline.forEach(line => el(base, 'div', { textContent: '✓ ' + line, style: 'color:var(--mu);font-size:13px;margin:2px 0' }));
+      }
+      const decBox = add('fieldset');
+      el(decBox, 'legend', { textContent: 'Your decision' });
+      const approve = radio(decBox, 'crdec', 'approved', 'Approve scope change (+' + d.delta_hours + ' hrs / +' + d.currency + d.delta_cost + ')');
+      const decline = radio(decBox, 'crdec', 'declined', 'Decline — keep original agreed scope');
+      approve.required = true;
+      const nameIn = el(el(decBox, 'label', { textContent: 'Your name (optional)', style: 'display:block;margin-top:10px;font-size:13px;color:var(--mu)' }), 'input', { type: 'text', maxLength: 120, placeholder: 'e.g. Alex Rivera' });
+      const cmt = el(decBox, 'textarea', { maxLength: 1000, placeholder: 'Optional comment…' });
+      getBody = () => ({ decision: approve.checked ? 'approved' : 'declined', signer_name: nameIn.value.trim(), comment: cmt.value });
+    } else if (sign) {
       add('p', 'Review each line below and confirm whether it matches what you want. This is a confirmation record, not a legal signature. You can submit once.', 'lead');
       const signerCard = add('fieldset');
       el(signerCard, 'legend', { textContent: 'Your details (optional)' });
@@ -137,7 +171,7 @@
       getBody = () => ({ answers: fields.map(g => g()) });
     }
 
-    const b = add('button', sign ? 'Submit confirmation once' : 'Send answers', 'p');
+    const b = add('button', cr ? 'Submit decision once' : sign ? 'Submit confirmation once' : 'Send answers', 'p');
     f.hidden = false;
     f.onsubmit = async e => {
       e.preventDefault();
@@ -153,7 +187,9 @@
         const out = await res.json();
         if (!res.ok) throw Error(out.error);
         f.hidden = true;
-        msg.textContent = sign ? 'Thank you. Your confirmation has been recorded.' : 'Thank you. Your answers were sent to the project owner.';
+        msg.textContent = cr
+          ? 'Thank you. Your decision (' + out.decision + ') was recorded on ' + out.decided + '.'
+          : sign ? 'Thank you. Your confirmation has been recorded.' : 'Thank you. Your answers were sent to the project owner.';
         if (sign && out.record) showReceipt(d.project, out.record);
       } catch (x) {
         msg.textContent = x.message + ' Your text is still here.';

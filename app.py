@@ -18,7 +18,7 @@ import ai, checks
 from store import Store
 
 MAX_TEXT = 5000
-SOURCES = {'message': 'Client Message', 'reply': 'Reply Merge', 'interview': 'Interview Answer', 'link': 'Client Link Answer'}
+SOURCES = {'message': 'Client Message', 'reply': 'Reply Merge', 'interview': 'Interview Answer', 'link': 'Client Link Answer', 'change': 'Change Request'}
 DEMO = 'demo'
 SAMPLE = ('Build a modern website for our bakery and complete it quickly. We need Home, Menu and Contact pages with a contact form. '
           'Use a brown and white colour scheme. Do not add login. We would like it within 2-4 weeks.')
@@ -43,7 +43,7 @@ def create_app(db=None):
     hosted = bool(os.getenv('RAILWAY_ENVIRONMENT_ID') or os.getenv('RAILWAY_ENVIRONMENT_NAME'))
     app.config.update(SECRET_KEY=secret_key(db), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                       SESSION_COOKIE_SECURE=hosted or os.getenv('COOKIE_SECURE') == '1',
-                      PERMANENT_SESSION_LIFETIME=timedelta(days=7), MAX_CONTENT_LENGTH=256 * 1024)
+                      PERMANENT_SESSION_LIFETIME=timedelta(days=7), MAX_CONTENT_LENGTH=4 * 1024 * 1024)
     if hosted:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     hits = {}
@@ -71,6 +71,8 @@ def create_app(db=None):
 
     @app.before_request
     def csrf():
+        if request.path != '/api/extract-file' and (request.content_length or 0) > 256 * 1024:
+            abort(413, 'Request is too large.')
         # Client-link endpoints are authorised by the secret token in the URL and use no cookie.
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and not request.path.startswith('/api/c/'):
             sent, real = request.headers.get('X-CSRF-Token', ''), session.get('csrf', '')
@@ -184,10 +186,19 @@ def create_app(db=None):
         links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
                   'count': len(json.loads(l['questions']))}
                  for l in store.all('SELECT * FROM client_links WHERE project_id=? ORDER BY id DESC', pid)]
-        return {'id': pid, 'name': p['name'], 'version': p['version'], 'state': json.loads(p['state'] or '{}'),
+        st_obj = json.loads(p['state'] or '{}')
+        alerts = checks.feasibility(accepted, st_obj.get('est'))
+        crs = [{'id': c['id'], 'title': c['title'], 'message': c['message'], 'items': json.loads(c['items_json']),
+                'delta_hours': c['delta_hours'], 'delta_cost': c['delta_cost'], 'currency': c['currency'],
+                'revoked': bool(c['revoked']), 'expired': c['expires'] < time.time(),
+                'decided': c['decided'] and utc(c['decided']), 'decision': c['decision'],
+                'signer_name': c['signer_name'], 'comment': c['comment']}
+               for c in store.all('SELECT * FROM change_requests WHERE project_id=? ORDER BY id DESC', pid)]
+        return {'id': pid, 'name': p['name'], 'version': p['version'], 'state': st_obj,
                 'text': message_of(pid), 'accepted': [shape(i) for i in accepted],
                 'pending': [shape(i) for i in items if i['status'] == 'pending'],
-                'messages': messages, 'history': hist, 'links': links, **signoff_view(pid, items)}
+                'messages': messages, 'history': hist, 'links': links, 'alerts': alerts, 'change_requests': crs,
+                **signoff_view(pid, items)}
 
     # ---------- pages and session ----------
     @app.get('/')
@@ -321,14 +332,35 @@ def create_app(db=None):
         f = request.files.get('file')
         if not f or not f.filename:
             abort(400, 'Please choose a file to upload.')
-        raw = f.read(200 * 1024 + 1)
-        if len(raw) > 200 * 1024:
-            abort(400, 'File is too large. Maximum upload size is 200 KB.')
+        raw = f.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            abort(400, 'File is too large. Maximum upload size is 4 MB.')
+        mime = checks.media_mime(f.filename)
+        if mime:
+            if not ai.configured():
+                abort(400, 'Images and voice notes require Gemini AI to be configured in .env.')
+            ai_limit()
+            try:
+                text = ai.transcribe_media(mime, raw)
+            except ai.Unavailable:
+                abort(503, 'Gemini could not read that media right now. Please try pasting the text instead.')
+            return jsonify(text=text[:MAX_TEXT], truncated=len(text) > MAX_TEXT, filename=checks.clean(f.filename, 120), via='gemini-media')
         try:
             text, truncated = checks.extract_doc_text(f.filename, raw, MAX_TEXT)
+            via = 'document'
         except ValueError as e:
-            abort(400, str(e))
-        return jsonify(text=text, truncated=truncated, filename=checks.clean(f.filename, 120))
+            if f.filename.lower().endswith('.pdf') and ai.configured():
+                ai_limit()
+                try:
+                    text = ai.transcribe_media('application/pdf', raw)
+                    truncated = len(text) > MAX_TEXT
+                    text = text[:MAX_TEXT]
+                    via = 'gemini-pdf'
+                except ai.Unavailable:
+                    abort(400, str(e))
+            else:
+                abort(400, str(e))
+        return jsonify(text=text, truncated=truncated, filename=checks.clean(f.filename, 120), via=via)
 
     # ---------- sources and AI ----------
     @app.post('/api/projects/<int:pid>/sources')
@@ -433,7 +465,189 @@ def create_app(db=None):
                 note = 'AI wording: review before use'
             except (ai.Unavailable, HTTPException):
                 note = 'Rule-based (Gemini unavailable)'
-        return jsonify(prompt=text, note=note, trail=trail(p['id'], accepted))
+        return jsonify(prompt=text, note=note, trail=trail(p['id'], accepted),
+                       tasks=checks.task_pack(p['name'], accepted, disputed))
+
+    @app.post('/api/projects/<int:pid>/items/<int:iid>/analyse')
+    @owned
+    def analyse_item_source(p, iid):
+        pid = p['id']
+        item = next((i for i in store.items(pid, 'pending', 'accepted') if i['id'] == iid), None)
+        if not item:
+            abort(404, 'Item not found.')
+        ans = store.one('SELECT * FROM answers WHERE id=?', item['answer_id'])
+        if not ans:
+            abort(400, 'No saved source text for this item.')
+        try:
+            (found, dropped), cached = analyse(p, ans['text'])
+            found = [f for f in found if f['kind'] != 'missing']
+            added = add_findings(pid, ans['id'], 'link' if ans['kind'] == 'link' else 'reply', 'gemini', found)
+            store.log(pid, 'Client answer analysed with Gemini', next_=f'{added} item(s) queued', src='Gemini', status='Awaiting review')
+            return jsonify(project=view(pid), added=added, dropped=dropped, cached=cached, note='')
+        except (ai.Unavailable, HTTPException):
+            abort(503, 'Gemini unavailable right now. You can review the raw answer as typed.')
+
+    @app.post('/api/projects/<int:pid>/items/<int:iid>/readings')
+    @owned
+    def item_readings(p, iid):
+        pid = p['id']
+        item = next((i for i in store.items(pid, 'pending', 'accepted') if i['id'] == iid), None)
+        if not item:
+            abort(404, 'Item not found.')
+        if ai.configured():
+            try:
+                ai_limit()
+                return jsonify(readings=ai.readings(item, message_of(pid)), engine='gemini')
+            except (ai.Unavailable, HTTPException):
+                pass
+        return jsonify(readings=checks.possible_readings(item), engine='rules')
+
+    @app.post('/api/projects/<int:pid>/sanity-check')
+    @owned
+    def sanity_check_route(p):
+        pid = p['id']
+        accepted, _ = approved(pid)
+        st = json.loads(p['state'] or '{}')
+        alerts = checks.feasibility(accepted, st.get('est'))
+        engine = 'rules'
+        if ai.configured() and accepted:
+            try:
+                ai_limit()
+                ai_alerts = ai.sanity_check(accepted)
+                seen_t = {a['title'].lower() for a in alerts}
+                for a in ai_alerts:
+                    if a['title'].lower() not in seen_t:
+                        alerts.append(a)
+                engine = 'gemini+rules'
+            except (ai.Unavailable, HTTPException):
+                pass
+        return jsonify(alerts=alerts, engine=engine)
+
+    @app.post('/api/projects/<int:pid>/scope-check')
+    @owned
+    def scope_check_route(p):
+        d, pid = body(), p['id']
+        text = text_of(d)
+        accepted, _ = approved(pid)
+        last_sign = store.one('SELECT record FROM signoffs WHERE project_id=? AND signed IS NOT NULL ORDER BY signed DESC LIMIT 1', pid)
+        baseline_type = 'signed_off' if last_sign else 'approved'
+        baseline = accepted
+        if last_sign:
+            rec_ids = {l['id'] for l in json.loads(last_sign['record']).get('lines', []) if l.get('ok')}
+            signed_items = [i for i in accepted if i['id'] in rec_ids]
+            if signed_items:
+                baseline = signed_items
+        st = json.loads(p['state'] or '{}')
+        est = st.get('est') if isinstance(st.get('est'), dict) else {}
+        rate = max(0, float(est.get('rate') or 40))
+        currency = str(est.get('currency') or '$')[:4]
+        engine = 'gemini'
+        try:
+            (found, _), _ = analyse(p, text)
+        except (ai.Unavailable, HTTPException):
+            engine = 'rules'
+            found, _ = checks.from_rules(d.get('candidates'), text)
+        res = checks.scope_compare(baseline, found, rate=rate)
+        total_hours = sum(x['est_hours'] for x in res['out_of_scope'])
+        total_cost = round(sum(x['est_cost'] for x in res['out_of_scope']), 2)
+        return jsonify(baseline_type=baseline_type, engine=engine, currency=currency, rate=rate,
+                       total_hours=total_hours, total_cost=total_cost, **res)
+
+    @app.post('/api/projects/<int:pid>/change-requests')
+    @owned
+    def make_change_request(p):
+        d, pid = body(), p['id']
+        title = checks.clean(d.get('title') or 'Scope Change Request', 120)
+        msg = text_of(d, 'message')
+        items_in = d.get('items')
+        if not isinstance(items_in, list) or not items_in:
+            abort(400, 'Select at least one out-of-scope item for the change request.')
+        clean_items = []
+        for it in items_in[:20]:
+            if not isinstance(it, dict):
+                continue
+            lbl = checks.clean(it.get('label'), 300)
+            q = checks.clean(it.get('quote'), 300)
+            hrs = max(0.0, float(it.get('est_hours') or 0))
+            if lbl:
+                clean_items.append({'label': lbl, 'quote': q, 'slot': int(it.get('slot') or 4), 'key': checks.clean(it.get('key') or '', 80), 'est_hours': hrs})
+        if not clean_items:
+            abort(400, 'Select at least one valid item.')
+        delta_hours = round(sum(x['est_hours'] for x in clean_items), 1)
+        st = json.loads(p['state'] or '{}')
+        est = st.get('est') if isinstance(st.get('est'), dict) else {}
+        rate = max(0.0, float(d.get('rate') if d.get('rate') is not None else (est.get('rate') or 40)))
+        currency = checks.clean(d.get('currency') or est.get('currency') or '$', 4)
+        delta_cost = round(float(d.get('delta_cost') if d.get('delta_cost') is not None else (delta_hours * rate)), 2)
+        days = d.get('days', 7)
+        if days not in (1, 3, 7, 14):
+            abort(400, 'Expiry must be 1, 3, 7 or 14 days.')
+        accepted, _ = approved(pid)
+        baseline = [checks.line_text(i) for i in accepted if i['kind'] == 'requirement'][:12]
+        token = secrets.token_urlsafe(32)
+        store.insert('change_requests', project_id=pid, token_hash=digest(token), title=title, message=msg,
+                     baseline=json.dumps(baseline), items_json=json.dumps(clean_items),
+                     delta_hours=delta_hours, delta_cost=delta_cost, currency=currency,
+                     expires=time.time() + days * 86400, created=time.time())
+        store.log(pid, 'Change request created', next_=f'{len(clean_items)} item(s), +{delta_hours}h / +{currency}{delta_cost}',
+                  src='Change Request', status='Waiting for client')
+        return jsonify(path='/cr/' + token, project=view(pid)), 201
+
+    @app.delete('/api/projects/<int:pid>/change-requests/<int:crid>')
+    @owned
+    def revoke_change_request(p, crid):
+        if not store.run('UPDATE change_requests SET revoked=1 WHERE id=? AND project_id=?', crid, p['id']):
+            abort(404, 'Change request not found.')
+        store.log(p['id'], 'Change request revoked', src='Change Request', status='Revoked')
+        return jsonify(project=view(p['id']))
+
+    def live_cr(token):
+        limit(f'link:{request.remote_addr}', 60, 600)
+        cr = store.one('SELECT * FROM change_requests WHERE token_hash=? AND revoked=0 AND expires>?', digest(token), time.time())
+        if not cr:
+            abort(404, 'This link is invalid, expired or revoked.')
+        return cr
+
+    @app.get('/cr/<token>')
+    def cr_page(token):
+        return app.send_static_file('client.html')
+
+    @app.get('/api/c/cr/<token>')
+    def cr_read(token):
+        cr = live_cr(token)
+        name = store.one('SELECT name FROM projects WHERE id=?', cr['project_id'])['name']
+        return jsonify(project=name, title=cr['title'], message=cr['message'],
+                       baseline=json.loads(cr['baseline']), items=json.loads(cr['items_json']),
+                       delta_hours=cr['delta_hours'], delta_cost=cr['delta_cost'], currency=cr['currency'],
+                       decided=cr['decided'] and utc(cr['decided']), decision=cr['decision'],
+                       signer_name=cr['signer_name'] or '', comment=cr['comment'] or '')
+
+    @app.post('/api/c/cr/<token>')
+    def cr_submit(token):
+        d, cr = body(), live_cr(token)
+        decision = d.get('decision')
+        if decision not in ('approved', 'declined'):
+            abort(400, 'Choose whether to approve or decline this scope change.')
+        signer_name = checks.clean(d.get('signer_name', ''), 120)
+        comment = checks.clean(d.get('comment', ''), 1000)
+        now = time.time()
+        if not store.run('UPDATE change_requests SET decided=?,decision=?,signer_name=?,comment=? WHERE id=? AND decided IS NULL AND revoked=0',
+                         now, decision, signer_name, comment, cr['id']):
+            abort(409, 'This change request was already answered.')
+        pid = cr['project_id']
+        if decision == 'approved':
+            aid = store.insert('answers', project_id=pid, kind='reply', question='Change Request: ' + cr['title'],
+                               qid='', text=cr['message'], created=now)
+            findings = [checks.finding('requirement', max(0, min(15, int(it.get('slot', 4)))),
+                                       it.get('key') or checks.key_for(int(it.get('slot', 4)), it['label']),
+                                       it['label'], it.get('quote') or cr['message'][:120])
+                        for it in json.loads(cr['items_json'])]
+            add_findings(pid, aid, 'change', 'client', findings)
+            store.log(pid, 'Change request approved by client', next_=f'+{cr["delta_hours"]}h ({cr["currency"]}{cr["delta_cost"]})',
+                      src='Change Request', status='Awaiting developer acceptance')
+        else:
+            store.log(pid, 'Change request declined by client', next_=cr['title'], src='Change Request', status='Kept original scope')
+        return jsonify(ok=True, decision=decision, decided=utc(now))
 
     @app.post('/api/projects/<int:pid>/question')
     @owned

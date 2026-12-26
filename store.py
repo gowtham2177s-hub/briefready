@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, project_id INT NOT NU
   src TEXT, status TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS signoffs(id INTEGER PRIMARY KEY, project_id INT NOT NULL, token_hash TEXT UNIQUE, lines TEXT, open TEXT,
   expires REAL, revoked INT DEFAULT 0, created REAL, signed REAL, record TEXT);
+CREATE TABLE IF NOT EXISTS change_requests(id INTEGER PRIMARY KEY, project_id INT NOT NULL, token_hash TEXT UNIQUE,
+  title TEXT, message TEXT, baseline TEXT, items_json TEXT, delta_hours REAL DEFAULT 0, delta_cost REAL DEFAULT 0,
+  currency TEXT DEFAULT '$', expires REAL, revoked INT DEFAULT 0, created REAL, decided REAL, decision TEXT,
+  signer_name TEXT, comment TEXT);
 '''
 
 class Store:
@@ -68,6 +72,6 @@ class Store:
         return rows
 
     def delete_project(self, pid):
-        for table in ('answers', 'queue_items', 'client_links', 'history', 'versions', 'signoffs'):
+        for table in ('answers', 'queue_items', 'client_links', 'history', 'versions', 'signoffs', 'change_requests'):
             self.run(f'DELETE FROM {table} WHERE project_id=?', pid)
         self.run('DELETE FROM projects WHERE id=?', pid)

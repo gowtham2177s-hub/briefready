@@ -10,7 +10,7 @@ SLOT_NAMES = ['Project Type', 'Project Objective', 'Target Audience', 'Pages and
 SINGLE = {'type', 'objective', 'color', 'pagecount', 'budget', 'deadline', 'style'}
 VAGUE = re.compile(r'\b(modern|clean|simple|professional|attractive|beautiful|nice|user[- ]friendly|quickly|asap|soon|fast|'
                    r'urgently|urgent|as soon as possible|affordable|cheap|low[- ]cost|reasonable|everything|whatever|'
-                   r'all (?:the )?(?:necessary )?features)\b', re.I)
+                   r'all (?:the )?(?:necessary )?features|jaldi|fatafat|sasta|kam budget)\b', re.I)
 UNSURE = re.compile(r"^\s*(?:i )?(?:don'?t know|not sure|tbd|later|no idea|decide later|maybe)\b", re.I)
 FOLLOW_UP = {5: 'What should the design look like? Please share one or two example sites you like.',
              14: 'What date or time range do you need this by?',
@@ -109,8 +109,8 @@ def missed_vague(found, text):
     for word in dict.fromkeys(w.lower() for w in vague_words(text)):
         if any(f['kind'] == 'unclear' and word in norm(f['quote']) for f in found):
             continue
-        slot = 14 if word in ('quickly', 'asap', 'soon', 'fast', 'urgently', 'urgent', 'as soon as possible') else \
-            13 if word in ('affordable', 'cheap', 'low-cost', 'low cost', 'reasonable') else \
+        slot = 14 if word in ('quickly', 'asap', 'soon', 'fast', 'urgently', 'urgent', 'as soon as possible', 'jaldi', 'fatafat') else \
+            13 if word in ('affordable', 'cheap', 'low-cost', 'low cost', 'reasonable', 'sasta', 'kam budget') else \
             4 if 'features' in word or word in ('everything', 'whatever') else 5
         out.append(finding('unclear', slot, 'vague:' + word, f'Vague term: “{word}”', word,
                            question=f'You wrote “{word}”. ' + FOLLOW_UP[slot]))
@@ -268,3 +268,181 @@ def extract_doc_text(filename, raw, limit=5000):
         raise ValueError('The uploaded file appears to be empty.')
     truncated = len(cleaned) > limit
     return cleaned[:limit], truncated
+
+MEDIA_MIME = {
+    'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'webp': 'image/webp',
+    'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'm4a': 'audio/mp4', 'ogg': 'audio/ogg', 'webm': 'audio/webm',
+}
+
+def media_mime(filename):
+    ext = (filename.rsplit('.', 1)[-1].lower() if '.' in filename else '')
+    return MEDIA_MIME.get(ext)
+
+def _deadline_days(accepted):
+    for i in accepted:
+        if i['kind'] == 'requirement' and i['slot'] == 14 and 'Excluded' not in i['flags']:
+            txt = norm(i['label'] + ' ' + i['quote'])
+            if 'tomorrow' in txt:
+                return 1
+            m = re.search(r'\b(\d+)\s+(day|week|month)s?\b', txt)
+            if m:
+                n, u = int(m.group(1)), m.group(2)
+                return n * (30 if u == 'month' else 7 if u == 'week' else 1)
+            if 'next week' in txt or 'this week' in txt:
+                return 7
+    return None
+
+def _budget_amount(accepted):
+    for i in accepted:
+        if i['kind'] == 'requirement' and i['slot'] == 13 and 'Excluded' not in i['flags']:
+            m = re.search(r'([$₹£€])\s?(\d[\d,]*)(\s*k)?', i['label'] + ' ' + i['quote'], re.I)
+            if m:
+                val = int(m.group(2).replace(',', '')) * (1000 if m.group(3) else 1)
+                return m.group(1), val
+    return None, None
+
+def feasibility(accepted, est=None):
+    """Cross-requirement logical contradictions and timeline/budget feasibility alerts."""
+    reqs = [i for i in accepted if i['kind'] == 'requirement']
+    has_inc = lambda *keys: [i for i in reqs if (i['key'] in keys or any(k in norm(i['label']) for k in keys)) and 'Excluded' not in i['flags']]
+    has_exc = lambda *keys: [i for i in reqs if (i['key'] in keys or any(k in norm(i['label']) for k in keys)) and 'Excluded' in i['flags']]
+    alerts = []
+
+    no_login = has_exc('feat:login', 'login')
+    need_acct = has_inc('feat:user profiles', 'user profiles', 'feat:admin panel', 'subscriptions', 'saved favorites', 'save favourite')
+    if no_login and need_acct:
+        alerts.append({
+            'severity': 'high',
+            'title': 'Account logic conflict: Login is excluded, but account-based features are included',
+            'why': f'“{no_login[0]["label"]}” conflicts with “{need_acct[0]["label"]}”, which normally requires user sign-in or roles.',
+            'action': 'Confirm with the client whether admin-only login is allowed or whether accounts are needed.',
+            'ids': [no_login[0]['id'], need_acct[0]['id']],
+            'engine': 'rules',
+        })
+
+    no_pay = has_exc('feat:online payment', 'online payment')
+    paid_flow = has_inc('feat:shopping cart', 'shopping cart', 'subscriptions', 'entry fees', 'checkout')
+    cod = has_inc('feat:cod', 'cash on delivery', 'feat:phone order')
+    if no_pay and paid_flow and not cod:
+        alerts.append({
+            'severity': 'high',
+            'title': 'Payment conflict: Online payments are excluded alongside an online ordering flow',
+            'why': f'“{no_pay[0]["label"]}” conflicts with “{paid_flow[0]["label"]}” without an offline payment alternative.',
+            'action': 'Ask whether orders will be Cash on Delivery, WhatsApp/invoice, or paid online.',
+            'ids': [no_pay[0]['id'], paid_flow[0]['id']],
+            'engine': 'rules',
+        })
+
+    browse = has_inc('feat:browse only', 'browse only')
+    cart = has_inc('feat:shopping cart', 'feat:online payment')
+    if browse and cart:
+        alerts.append({
+            'severity': 'high',
+            'title': 'Flow conflict: Browse-only site alongside cart or online payment',
+            'why': f'“{browse[0]["label"]}” conflicts with “{cart[0]["label"]}”.',
+            'action': 'Confirm whether customers can buy online or only browse.',
+            'ids': [browse[0]['id'], cart[0]['id']],
+            'engine': 'rules',
+        })
+
+    days = _deadline_days(accepted)
+    complex_items = [i for i in reqs if 'Excluded' not in i['flags'] and i['slot'] in (4, 9, 10, 11)]
+    est_hours = 0
+    if isinstance(est, dict) and isinstance(est.get('rows'), list):
+        base = sum(max(0, float(r.get('hrs') or 0)) for r in est['rows'] if isinstance(r, dict))
+        est_hours = base * (1 + max(0, float(est.get('buffer') or 0)) / 100.0)
+    if days is not None and ((days <= 10 and len(complex_items) >= 3) or (est_hours > 0 and est_hours > days * 6)):
+        dl_item = next(i for i in reqs if i['slot'] == 14)
+        alerts.append({
+            'severity': 'high',
+            'title': f'Timeline feasibility risk: {days}-day deadline for {len(complex_items)} functional feature(s)',
+            'why': f'Delivering this scope within {days} day(s)' + (f' (~{round(est_hours)} estimated hours)' if est_hours else '') + ' leaves little buffer for client review and QA.',
+            'action': 'Phase secondary features into v2 or agree a longer launch date before committing.',
+            'ids': [dl_item['id']] + [c['id'] for c in complex_items[:3]],
+            'engine': 'rules',
+        })
+
+    cur, budget = _budget_amount(accepted)
+    if budget is not None and isinstance(est, dict) and est.get('rate'):
+        est_cost = est_hours * float(est.get('rate') or 0)
+        if est.get('currency') == cur and est_cost > budget * 1.4:
+            b_item = next(i for i in reqs if i['slot'] == 13)
+            alerts.append({
+                'severity': 'medium',
+                'title': f'Budget mismatch: Estimated cost ({cur}{round(est_cost):,}) exceeds stated budget ({cur}{budget:,})',
+                'why': 'Approved scope currently estimates above the client’s target budget.',
+                'action': 'Trim optional features or confirm the updated quote before starting.',
+                'ids': [b_item['id']],
+                'engine': 'rules',
+            })
+    return alerts
+
+def possible_readings(item):
+    """Deterministic fallback Possible Readings for unclear or vague client statements."""
+    slot = item.get('slot', 5)
+    if slot == 5:
+        return [
+            {'title': 'Minimal & Clean', 'meaning': 'Fast brochure-style layout with plenty of whitespace, clear typography, and subtle hover states.', 'hours_hint': '8–12 hrs'},
+            {'title': 'Bold & Dark-Themed', 'meaning': 'High-contrast modern dark showcase with strong visual sections and custom accents.', 'hours_hint': '14–20 hrs'},
+            {'title': 'Corporate & Structured', 'meaning': 'Trust-first layout with structured service grids, testimonials, and clear lead forms.', 'hours_hint': '10–16 hrs'},
+        ]
+    if slot == 14:
+        return [
+            {'title': 'MVP Launch in 2 Weeks', 'meaning': 'Core pages and primary user journey live first; secondary features follow in phase 2.', 'hours_hint': '20–30 hrs'},
+            {'title': 'Full Build in 4–6 Weeks', 'meaning': 'All requested pages, integrations, testing, and client feedback rounds included.', 'hours_hint': '40–65 hrs'},
+            {'title': 'Flexible / Milestone-Based', 'meaning': 'Target launch after final client sign-off and content handoff (no rush fee).', 'hours_hint': 'Standard pace'},
+        ]
+    if slot == 13:
+        return [
+            {'title': 'Starter Scope ($400–$800 / ₹30k–₹65k)', 'meaning': 'Static or lightweight site with 3–5 pages, responsive design, and contact form.', 'hours_hint': '15–25 hrs'},
+            {'title': 'Growth Web App ($1,000–$2,500 / ₹80k–₹2L)', 'meaning': 'User accounts, database, admin dashboard, and payment/API integration.', 'hours_hint': '35–70 hrs'},
+            {'title': 'Custom / Phased Budget', 'meaning': 'Split into MVP phase 1 now and paid phase 2 enhancements later.', 'hours_hint': 'Phased'},
+        ]
+    return [
+        {'title': 'Must-Have Core Scope', 'meaning': f'Include “{item.get("quote", "this item")}” in Phase 1 before launch.', 'hours_hint': '6–12 hrs'},
+        {'title': 'Optional / Phase 2 Backlog', 'meaning': 'Defer until after initial launch so timeline and budget stay predictable.', 'hours_hint': '0 hrs now'},
+        {'title': 'Out of Scope (Exclude)', 'meaning': 'Do not build this in the current agreement unless requested via Change Request.', 'hours_hint': '0 hrs'},
+    ]
+
+def scope_compare(baseline, findings, rate=40):
+    """Compare mid-project findings against approved/signed-off baseline items."""
+    by_key = {i['key']: i for i in baseline if i['kind'] == 'requirement'}
+    in_scope, out_of_scope, conflict_list = [], [], []
+    hours_map = {3: 4, 4: 6, 5: 4, 9: 8, 10: 8, 11: 10, 12: 6}
+    for f in findings:
+        if f['kind'] == 'missing':
+            continue
+        prev = by_key.get(f['key'])
+        if prev:
+            if conflicts(f, prev):
+                conflict_list.append({
+                    'label': f['label'], 'quote': f['quote'], 'against': prev['label'],
+                    'reason': 'Changes or reverses an item already in the baseline.',
+                })
+            else:
+                in_scope.append({'label': f['label'], 'quote': f['quote'], 'reason': 'Already covered by agreed scope.'})
+        else:
+            hrs = hours_map.get(f['slot'], 4)
+            out_of_scope.append({
+                'label': f['label'], 'quote': f['quote'], 'slot': f['slot'], 'key': f['key'],
+                'est_hours': hrs, 'est_cost': round(hrs * rate, 2),
+                'reason': 'New scope item not present in the agreed baseline.',
+            })
+    return {'in_scope': in_scope, 'out_of_scope': out_of_scope, 'conflicts': conflict_list}
+
+def task_pack(name, accepted, disputed_slots):
+    """Convert approved items into structured build tasks for GitHub/Linear/Notion export."""
+    reqs = [i for i in accepted if i['kind'] == 'requirement']
+    tasks = []
+    for i in reqs:
+        excluded = 'Excluded' in i['flags']
+        val = re.sub(r'^[^:]{1,40}: ', '', i['label'])
+        prefix = 'Verify exclusion: ' if excluded else 'Implement: ' if i['slot'] in (4, 9, 10, 11) else 'Build page: ' if i['slot'] == 3 else 'Apply: '
+        tasks.append({
+            'id': f'R{i["id"]}',
+            'title': prefix + val,
+            'category': SLOT_NAMES[i['slot']],
+            'acceptance': (f'{val} must NOT be included.' if excluded else f'{val} matches approved requirement (quote: “{i["quote"]}”).'),
+            'status': 'disputed' if i['slot'] in disputed_slots else 'ready',
+        })
+    return tasks

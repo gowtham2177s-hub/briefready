@@ -40,19 +40,24 @@ Open http://127.0.0.1:5000.
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
 ```
-38 tests cover accounts, CSRF, project isolation, quote checks, rejected and pending exclusion, contradictions,
-link expiry and revocation, sign-off receipts, estimator state persistence, file text extraction, empty/very long input,
+44 tests cover accounts, CSRF, project isolation, quote checks, rejected and pending exclusion, contradictions,
+cross-requirement feasibility alerts, Possible Readings, Scope Guard & Change Request links (`/cr/<token>`),
+multimodal image/audio/scanned-PDF extraction, mixed-language vague terms, structured task export,
+link expiry and revocation, sign-off receipts, estimator state persistence, empty/very long input,
 and Gemini failure fallback. Gemini is replaced by a stand-in in automated tests.
 
 **Not tested:** real Gemini calls in CI, Gunicorn, Railway, Windows, real phones, and browsers other than headless Chromium.
 
 ## Recent UI & Feature Upgrades
 - **ChatGPT/Claude-inspired 3-pane dashboard** (`static/styles.css`, `static/index.html`, `static/backend.js`) with Dark/Light mode, collapsible left sidebar (with `⋮` project Rename/Delete menus), bottom-left account popover, and a collapsible PDF-style right split pane (`Brief`, `Summary`, `Messages`, `Readiness`, `History`).
+- **Multimodal & mixed-language intake:** Attach `.txt`, `.md`, `.csv`, `.json`, `.docx`, text/scanned `.pdf`, screenshots (`.png`, `.jpg`, `.webp`), or voice notes (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.webm`) up to 4 MB, or record audio directly with **Record voice** (`#micBtn`). Mixed-language informal terms (e.g., `jaldi`, `sasta`) and Gemini mixed-language phrasing preserve verbatim source quotes.
+- **Cross-Requirement Sanity & Feasibility Check:** Detects hidden logical conflicts (`no login` + `user profiles`, `no online payment` + `shopping cart`) and timeline/budget feasibility risks (`POST /api/projects/<id>/sanity-check`).
+- **Possible Readings & Client Answer Analysis:** Generates 2–3 concrete interpretations with effort hints for unclear statements, plus owner-triggered Gemini extraction on queued Client Link answers.
+- **Mid-Project Scope Guard & Change Request Links (`/cr/<token>`):** Compares new client requests against the locked sign-off (or approved) baseline, estimates `+Hours / +Cost`, and creates 1-click approval/decline links for the client.
 - **Effort, Pricing & Milestones Estimator** (`Estimate & Quote` view) with currency selector (`$`, `₹`, `€`, `£`), hourly rate, buffer %, editable scope items, milestones, and optional branding in the printable Project Brief PDF.
-- **Brief edit reset:** Manually edited Brief sections show **Edited · Reset** and a **Reset all** banner so you can pull newly approved items back in one click.
-- **AI Status pill & File upload:** Topbar badge shows `Gemini AI: Active` vs `Rule Mode`, and the composer supports attaching `.txt`, `.md`, `.csv`, `.json`, `.docx`, and text-based `.pdf` files (up to 200 KB).
-- **Improved rule extraction:** Fixed `so that` / `in order to` objective capture, clause-level intent (`maybe` no longer poisons numbers in other clauses), trailing comma trimming on budgets, Slots 6–10 inside Project Brief, stricter `Ready to Build` gate checks, and expanded Guided Interview categories (`SaaS / Web application`, `Gaming / Community platform`).
-- **Styled Client Link & Sign-off pages** (`static/client.html`, `static/client.js`) with Dark/Light mode, interactive `Minimal`/`Bold`/`Corporate` previews, Date/Duration pickers, optional signer name/email, printable **Sign-off Receipt**, and 1-click invite message copy.
+- **Export Build Tasks:** One-click GitHub Issues Markdown checklist, CSV, and JSON task export inside **Build Prompt**.
+- **Brief edit reset:** Manually edited sections show **Edited · Reset** and a **Reset all** banner so you can pull newly approved items back in one click.
+- **Styled Client Link, Sign-off & Change Request pages** (`static/client.html`, `static/client.js`) with Dark/Light mode, interactive `Minimal`/`Bold`/`Corporate` previews, Date/Duration pickers, optional signer name/email, printable **Sign-off Receipt**, and 1-click invite/reminder templates.
 
 ## Changes in this round
 - Accounts, secure sessions, CSRF protection, login rate limit, per-user projects, demo account.

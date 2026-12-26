@@ -1,6 +1,6 @@
 // The server is the source of truth. This file loads its state into the existing views.
 (()=>{
-let csrf='',me=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false;
+let csrf='',me=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false,micRec=null,micChunks=[];
 const api=async(url,method='GET',data)=>{
   const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data&&JSON.stringify(data)});
   const j=await r.json().catch(()=>({error:'The server did not answer. Your text is still here; try again.'}));
@@ -33,7 +33,9 @@ function load(p,tab){
   const keep=S&&pid===p.id?S:{};
   pid=p.id;ver=p.version;
   const st=p.state||{},acc=p.accepted.map(asItem);
-  S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,trail:keep.trail,signUrl:keep.signUrl,
+  S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,
+    alerts:keep.deepAlerts||p.alerts||[],change_requests:p.change_requests||[],
+    trail:keep.trail,tasks:keep.tasks,signUrl:keep.signUrl,crUrl:keep.crUrl,readings:keep.readings||{},scopeCheck:keep.scopeCheck,
     edits:keep.edits||st.edits||{},qs:keep.qs||st.qs||{},iv:keep.iv||st.iv,ticks:keep.ticks||st.ticks||{},
     est:keep.est!==undefined?keep.est:st.est,
     prompt:keep.prompt!==undefined?keep.prompt:st.prompt,promptNote:keep.promptNote,note:keep.note,linkUrl:keep.linkUrl,suggested:keep.suggested,
@@ -78,11 +80,32 @@ briefDefs=function(){
 window.evidence=i=>i.flags.includes('Selection')?'Client’s selection (not their own words): '+esc(i.quote):i.src==='Interview Answer'?'Interview answer (not a client quote): “'+esc(i.quote)+'”':
   (i.src==='Client Link Answer'?'Client’s link answer: ':'Client wrote: ')+'“'+esc(i.quote)+'” '+(verify(i)?'· ✓ found in saved source':'· ✗ not found');
 
+window.alertsCard=()=>{
+  const al=(S&&S.alerts)||[];
+  if(!al.length)return'';
+  return`<div class="card" style="border-color:var(--err-bd)"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Feasibility &amp; Logic Alerts (${al.length})</h2></div>${al.map(a=>`<div class="it sm" style="margin-bottom:8px">${bg(a.severity==='high'?'X':'U',a.severity.toUpperCase())}${bg('M',esc(a.engine||'rules'))}<b>${esc(a.title)}</b><div style="margin-top:4px">${esc(a.why)}</div>${a.action?`<div style="margin-top:4px"><i>→ ${esc(a.action)}</i></div>`:''}</div>`).join('')}</div>`;
+};
+window.runSanity=()=>busy('Checking cross-requirement logic…',async()=>{
+  await flush();
+  const r=await api('/api/projects/'+pid+'/sanity-check','POST',{});
+  S.deepAlerts=r.alerts;S.alerts=r.alerts;render();
+  toast(r.alerts.length?r.alerts.length+' feasibility alert(s) found':'No cross-requirement conflicts found ('+r.engine+')');
+});
+window.loadReadings=iid=>busy('Generating Possible Readings…',async()=>{
+  const r=await api('/api/projects/'+pid+'/items/'+iid+'/readings','POST',{});
+  S.readings=S.readings||{};S.readings[iid]={items:r.readings,engine:r.engine};render();
+});
+window.analyseLinkItem=iid=>busy('Analysing client answer with Gemini…',async()=>{
+  const r=await api('/api/projects/'+pid+'/items/'+iid+'/analyse','POST',{});
+  load(r.project,'rm');toast(r.added?r.added+' item(s) extracted for review':'Analysed; no extra items found');
+});
+
 window.approvalsTab=()=>{
-  const card=c=>{const r=c.r;return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(r.src))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
+  const card=c=>{const r=c.r;const rdBox=S.readings&&S.readings[c.id]?`<div class="card" style="margin:8px 0 0;padding:10px"><div class="sm" style="font-weight:700;margin-bottom:6px">Possible Readings (${esc(S.readings[c.id].engine||'rules')})</div>${S.readings[c.id].items.map(x=>`<div class="it sm" style="margin-bottom:6px"><b>${esc(x.title)}</b> ${x.hours_hint?`<span class="b M">${esc(x.hours_hint)}</span>`:''}<br>${esc(x.meaning)}</div>`).join('')}</div>`:'';
+    return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(r.src))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
     <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm">Original: ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${r.asked?`<div class="sm">Question: ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
     ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:8px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
-    `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button></div>`}</div>`};
+    `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button>${c.r.cls==='U'?`<button onclick="loadReadings(${c.id})">Possible Readings</button>`:''}${r.src==='Client Link Answer'&&hasGemini?`<button onclick="analyseLinkItem(${c.id})">Analyse with Gemini</button>`:''}</div>`}${rdBox}</div>`};
   return`${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
   <div class="card"><h2>Paste the client’s latest reply</h2><textarea id="rep" maxlength="5000" aria-label="Client reply" placeholder="e.g. The deadline is next week."></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="merge()">Analyse reply</button></div></div>`;
 };
@@ -102,24 +125,99 @@ window.draftOverview=()=>busy('Asking Gemini…',async()=>{
 window.geminiQ=()=>`<div class="row" style="margin-bottom:12px"><button type="button" onclick="askGemini()">Suggest a question with Gemini</button></div>${S.suggested?`<div class="it">${bg('U','AI Suggestion')}<b>${esc(S.suggested.question)}</b><div class="sm">${esc(S.suggested.why)}</div><div class="row" style="margin-top:8px"><input placeholder="Client’s answer" aria-label="Client answer to the AI question"><button type="button" onclick="merge(this.previousSibling.value,S.suggested.slot||4)">Save answer</button></div></div>`:''}`;
 window.askGemini=()=>busy('Asking Gemini…',async()=>{await flush();S.suggested=await api('/api/projects/'+pid+'/question','POST',{});render()});
 
-window.promptTab=()=>`<div class="card"><h2>Generated instructions</h2><p class="sm">Only approved items become instructions. Open points are listed under DO NOT GUESS. You can edit the text before copying.</p>${S.promptNote?`<p class="U sm">${esc(S.promptNote)}</p>`:''}<textarea style="min-height:340px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea><div class="row" style="margin-top:10px"><button class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button><button onclick="regen(true)">Generate with Gemini wording</button><button onclick="copy(S.prompt||'','Prompt copied')">Copy</button></div></div>${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
+function tasksFromLocal(){
+  const list=S.tasks&&S.tasks.length?S.tasks:S.items.filter(i=>i.cls==='C').map(i=>({
+    id:i.rid,title:(i.flags.includes('Excluded')?'Verify exclusion: ':i.slot===3?'Build page: ':'Implement: ')+i.label.replace(/^[^:]{1,40}: /,''),
+    category:SL[i.slot-1]||'Project',acceptance:i.flags.includes('Excluded')?'Must NOT be included.':`Matches requirement (${i.quote||'approved'}).`,status:'ready'
+  }));
+  return list;
+}
+window.copyTasksMd=()=>{
+  const t=tasksFromLocal();
+  if(!t.length)return toast('Approve some items first');
+  const md='# Build Tasks: '+(S.name||'Project')+'\n\n'+t.map(x=>`- [ ] **${x.title}** (${x.category} · ${x.id})\n  - Acceptance: ${x.acceptance}`).join('\n');
+  copy(md,'GitHub-ready Markdown tasks copied');
+};
+window.downloadTasks=fmt=>{
+  const t=tasksFromLocal();
+  if(!t.length)return toast('Approve some items first');
+  let body,mime,ext;
+  if(fmt==='json'){body=JSON.stringify({project:S.name,tasks:t},null,2);mime='application/json';ext='json';}
+  else{const q=s=>'"'+String(s).replace(/"/g,'""')+'"';body='ID,Title,Category,Status,Acceptance\n'+t.map(x=>[x.id,x.title,x.category,x.status,x.acceptance].map(q).join(',')).join('\n');mime='text/csv';ext='csv';}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download='briefready-tasks.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+window.promptTab=()=>`<div class="card"><h2>Generated instructions</h2><p class="sm">Only approved items become instructions. Open points are listed under DO NOT GUESS. You can edit the text before copying.</p>${S.promptNote?`<p class="U sm">${esc(S.promptNote)}</p>`:''}<textarea style="min-height:340px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea><div class="row" style="margin-top:10px"><button class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button><button onclick="regen(true)">Generate with Gemini wording</button><button onclick="copy(S.prompt||'','Prompt copied')">Copy</button></div></div>
+<div class="card"><h2>Export build tasks (GitHub / Linear / Notion)</h2><p class="sm">Turn approved requirements and exclusions into developer tickets.</p><div class="row"><button type="button" onclick="copyTasksMd()">Copy Markdown checklist</button><button type="button" onclick="downloadTasks('csv')">Download CSV</button><button type="button" onclick="downloadTasks('json')">Download JSON</button></div></div>
+${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
 window.regen=ai=>busy(ai?'Asking Gemini…':'Building…',async()=>{
   if(S.prompt&&!confirm('Replace the current prompt, including your edits?'))return;
-  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});S.prompt=r.prompt;S.trail=r.trail;S.promptNote=r.note;render();
+  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});S.prompt=r.prompt;S.trail=r.trail;S.tasks=r.tasks;S.promptNote=r.note;render();
 });
+
+window.scopeTab=()=>{
+  const sc=S.scopeCheck,crs=S.change_requests||[],signed=S.signoffs&&S.signoffs.some(s=>s.signed);
+  const cur=(sc&&sc.currency)||(S.est&&S.est.currency)||'$';
+  const resHtml=sc?`<div class="card">
+    <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Scope analysis</h2><span class="b M">${esc(sc.baseline_type==='signed_off'?'Signed-off baseline':'Approved baseline')} · ${esc(sc.engine)}</span></div>
+    ${sc.in_scope.length?`<h3 class="gh">Already in scope (${sc.in_scope.length})</h3>`+sc.in_scope.map(x=>`<div class="it sm">${bg('C','IN SCOPE')}<b>${esc(x.label)}</b><div class="q">“${esc(x.quote)}”</div></div>`).join(''):''}
+    ${sc.conflicts.length?`<h3 class="gh">Conflicts with agreed scope (${sc.conflicts.length})</h3>`+sc.conflicts.map(x=>`<div class="it sm">${bg('X','CONFLICT')}<b>${esc(x.label)}</b><div class="q">“${esc(x.quote)}”</div><div>Against: ${esc(x.against)}</div></div>`).join(''):''}
+    <h3 class="gh">Out of scope / Change Request (${sc.out_of_scope.length})</h3>
+    ${sc.out_of_scope.length?sc.out_of_scope.map((x,i)=>`<div class="it"><label class="ck"><input type="checkbox" class="cro" data-i="${i}" checked><span><b>${esc(x.label)}</b> · +<input type="number" class="crh" data-i="${i}" min="0" step="0.5" value="${x.est_hours}" style="width:74px;display:inline;padding:3px 6px"> hrs (${esc(cur)}${Math.round(x.est_hours*sc.rate)})</span></label><div class="q">“${esc(x.quote)}”</div><div class="sm">${esc(x.reason)}</div></div>`).join('')+
+      `<div class="row" style="margin-top:10px"><input id="crTitle" placeholder="Change Request title (e.g. Phase 1.5 Add-ons)" value="Mid-project Scope Addition"><button class="p" onclick="createCR()">Create Change Request Link</button></div>`:
+      '<p class="sm">No new out-of-scope features detected in that message.</p>'}
+  </div>`:'';
+  return`<div class="card"><h2>Baseline: ${signed?'Locked Sign-off Record':'Current Approved Scope'}</h2><p class="sm">${signed?'Comparing new client messages against your locked client sign-off.':'No client sign-off yet — comparing against currently approved items.'}</p>
+    <textarea id="scMsg" maxlength="5000" placeholder="Paste the client’s new mid-project message (e.g. Can you also add live chat and user profiles before launch?)"></textarea>
+    <div class="row" style="margin-top:8px"><button class="p" onclick="runScopeCheck()">Check Scope Impact</button></div>
+  </div>${resHtml}
+  ${S.crUrl?`<div class="card" style="border-color:var(--ok-bd)"><b>Change Request Link (shown once):</b><div style="margin:6px 0"><a href="${esc(S.crUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.crUrl)}</a></div><div class="row"><button onclick="copy(S.crUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.crUrl,'change')">Copy invite message</button></div></div>`:''}
+  <div class="card"><h2>Change Requests</h2>${crs.length?crs.map(c=>`<div class="it sm">${bg(c.decision==='approved'?'C':c.decision==='declined'?'X':c.revoked||c.expired?'M':'U',(c.decision||'waiting').toUpperCase())}<b>${esc(c.title)}</b> · +${c.delta_hours} hrs (${esc(c.currency)}${c.delta_cost})<div>${c.items.map(i=>esc(i.label)).join('; ')}</div>${c.signer_name?`<div>By: ${esc(c.signer_name)} (${esc(c.decided)})</div>`:''}${c.comment?`<div>Comment: ${esc(c.comment)}</div>`:''}${!c.decision&&!c.revoked&&!c.expired?`<div class="row" style="margin-top:6px"><button onclick="revokeCR(${c.id})">Revoke</button></div>`:''}</div>`).join(''):'<p class="sm" style="margin:0">No change requests yet.</p>'}</div>`;
+};
+window.runScopeCheck=()=>{
+  const t=($('#scMsg')||{value:''}).value.trim();
+  if(!t)return toast('Paste a mid-project client message first');
+  busy('Checking against baseline…',async()=>{
+    await flush();
+    const r=await api('/api/projects/'+pid+'/scope-check','POST',{text:t,candidates:rulesFor(t,'reply')});
+    S.scopeCheck=Object.assign(r,{text:t});render();
+  });
+};
+window.createCR=()=>{
+  const sc=S.scopeCheck;if(!sc)return;
+  const chosen=[...document.querySelectorAll('.cro:checked')].map(cb=>{
+    const idx=Number(cb.dataset.i),it=sc.out_of_scope[idx],hrsEl=document.querySelector(`.crh[data-i="${idx}"]`);
+    return{...it,est_hours:hrsEl?Number(hrsEl.value)||0:it.est_hours};
+  });
+  if(!chosen.length)return toast('Tick at least one out-of-scope item');
+  const title=($('#crTitle')||{value:'Scope Change Request'}).value.trim()||'Scope Change Request';
+  busy('Creating Change Request link…',async()=>{
+    const r=await api('/api/projects/'+pid+'/change-requests','POST',{title,message:sc.text,items:chosen,days:7});
+    S.crUrl=location.origin+r.path;load(r.project,'sc');
+  });
+};
+window.revokeCR=id=>{if(confirm('Revoke this Change Request link?'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/change-requests/'+id,'DELETE');S.crUrl='';load(r.project,'sc');});};
 
 window.copyInvite=(url,kind)=>{
   const name=(S&&S.name)||'your project';
   const msg=kind==='signoff'
     ?`Hi,\n\nI’ve prepared the confirmation brief for "${name}". Please review and confirm each line at this private link:\n${url}\n\nThank you!`
+    :kind==='change'
+    ?`Hi,\n\nRegarding the extra scope discussed for "${name}", I’ve summarised the impact and hours at this approval link:\n${url}\n\nPlease review and approve or decline there.`
     :`Hi,\n\nBefore I confirm scope and timeline for "${name}", could you answer a few quick questions at this private link (no login needed)?\n${url}\n\nThank you!`;
   copy(msg,'Invite message copied');
+};
+window.copyReminder=kind=>{
+  const name=(S&&S.name)||'your project';
+  const txt=kind==='signoff'
+    ?`Hi,\n\nQuick reminder to review and submit the brief confirmation link I shared for "${name}" whenever you have a minute. Thanks!`
+    :`Hi,\n\nQuick reminder on the short question link I sent for "${name}" — once you submit your answers, I can lock in the timeline and brief. Thanks!`;
+  copy(txt,'Reminder copied');
 };
 window.linkTab=()=>{
   const qs=linkQs();
   return`<div class="card"><h2>Send questions to the client</h2><p class="sm">The client needs no account and sees only the project name and the ticked questions. Their answers wait for your approval.</p>${qs.map(q=>`<label class="ck"><input type="checkbox" class="lq" data-n="${q.n}"><span>${esc(qt(q))}</span></label>`).join('')||'<p class="sm">No open questions.</p>'}<div class="row" style="margin-top:10px"><label class="sm">Expires in <select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button class="p" onclick="makeLink()">Create link</button></div>
   ${S.linkUrl?`<div class="it" style="margin-top:10px"><b>Copy this link now. It is shown only once.</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}</div>
-  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Links</h2><button class="sp" onclick="openProject(${pid},'rm')">Check for new answers</button></div>${S.links.map(l=>`<div class="it sm">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')||'<p class="sm" style="margin:0">None yet.</p>'}</div>${signCard()}`;
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Links</h2><button class="sp" onclick="openProject(${pid},'rm')">Check for new answers</button></div>${S.links.map(l=>`<div class="it sm">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button onclick="copyReminder('link')">Copy reminder</button> <button onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')||'<p class="sm" style="margin:0">None yet.</p>'}</div>${signCard()}`;
 };
 window.makeLink=()=>{
   const chosen=[...document.querySelectorAll('.lq:checked')].map(x=>{const q=linkQs().find(q=>q.n==x.dataset.n);return{slot:q.n,text:qt(q)}});
@@ -137,7 +235,7 @@ const linkQs=()=>{
 };
 const signCard=()=>`<div class="card"><h2>Client sign-off</h2><p class="sm">Sends approved lines, and lists open points as not agreed. A confirmation record, not a legal signature.</p><button class="p" onclick="makeSign()">Create sign-off link (7 days)</button>${S.signUrl?`<div class="it" style="margin-top:10px"><b>Shown only once:</b><div style="margin:4px 0"><a href="${esc(S.signUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.signUrl)}</a></div><div class="row"><button onclick="copy(S.signUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.signUrl,'signoff')">Copy invite message</button></div></div>`:''}
 ${S.changes.length?`<h3 class="gh">Changed after sign-off</h3><p class="sm">Approve changes, then send a new sign-off.</p>${S.changes.map(c=>`<div class="it sm"><b>Agreed:</b> ${esc(c.agreed)}<br><b>Now:</b> ${esc(c.now)}</div>`).join('')}`:''}
-${S.signoffs.map(s=>s.signed?`<details class="it sm" style="margin-top:8px"><summary>Locked record, ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary>${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${s.record.lines.map(l=>`<div>${l.ok?'Yes':'No'}: ${esc(l.text)} ${esc(l.comment)}</div>`).join('')}${s.record.open.map(o=>`<div>Not agreed: ${esc(o)}</div>`).join('')}</details>`:`<div class="it sm" style="margin-top:8px">${s.revoked?'Revoked':s.expired?'Expired':`Waiting for client <button onclick="revokeSign(${s.id})">Revoke</button>`}</div>`).join('')}</div>`;
+${S.signoffs.map(s=>s.signed?`<details class="it sm" style="margin-top:8px"><summary>Locked record, ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary>${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${s.record.lines.map(l=>`<div>${l.ok?'Yes':'No'}: ${esc(l.text)} ${esc(l.comment)}</div>`).join('')}${s.record.open.map(o=>`<div>Not agreed: ${esc(o)}</div>`).join('')}</details>`:`<div class="it sm" style="margin-top:8px">${s.revoked?'Revoked':s.expired?'Expired':`Waiting for client <button onclick="copyReminder('signoff')">Copy reminder</button> <button onclick="revokeSign(${s.id})">Revoke</button>`}</div>`).join('')}</div>`;
 window.makeSign=()=>busy('Creating link…',async()=>{await flush();const r=await api('/api/projects/'+pid+'/signoffs','POST',{days:7});S.signUrl=location.origin+r.path;load(r.project)});
 window.revokeSign=id=>{if(confirm('Revoke this sign-off link?'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/signoffs/'+id,'DELETE');S.signUrl='';load(r.project)})};
 
@@ -336,20 +434,42 @@ $('#aiStatusPill').onclick=()=>{
   $('#aiModal').hidden=false;
 };
 
+async function uploadMediaFile(file){
+  const fd=new FormData();fd.append('file',file);
+  const r=await fetch('/api/extract-file',{method:'POST',headers:{'X-CSRF-Token':csrf},body:fd});
+  const j=await r.json().catch(()=>({error:'Failed to read file.'}));
+  if(!r.ok)throw Error(j.error||'Failed to read file.');
+  $('#req').value=j.text;$('#cnt').textContent=j.text.length+' / 5000';
+  localStorage.setItem('br_draft',j.text);
+  toast(j.truncated?'Loaded first 5,000 chars from '+j.filename:'Loaded '+j.filename+'. Click Analyse Request.');
+}
 $('#attachBtn').onclick=()=>$('#fileIn').click();
 $('#fileIn').onchange=e=>{
   const file=e.target.files&&e.target.files[0];
   e.target.value='';
   if(!file)return;
-  busy('Reading '+file.name+'…',async()=>{
-    const fd=new FormData();fd.append('file',file);
-    const r=await fetch('/api/extract-file',{method:'POST',headers:{'X-CSRF-Token':csrf},body:fd});
-    const j=await r.json().catch(()=>({error:'Failed to read file.'}));
-    if(!r.ok)throw Error(j.error||'Failed to read file.');
-    $('#req').value=j.text;$('#cnt').textContent=j.text.length+' / 5000';
-    localStorage.setItem('br_draft',j.text);
-    toast(j.truncated?'Loaded first 5,000 chars from '+j.filename:'Loaded '+j.filename+'. Click Analyse Request.');
-  });
+  busy('Reading '+file.name+'…',()=>uploadMediaFile(file));
+};
+if($('#micBtn'))$('#micBtn').onclick=async()=>{
+  if(micRec&&micRec.state==='recording'){micRec.stop();return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined'){
+    return toast('Voice recording is not supported in this browser. Use Attach file for audio.');
+  }
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    micChunks=[];micRec=new MediaRecorder(stream);
+    micRec.ondataavailable=e=>{if(e.data&&e.data.size)micChunks.push(e.data);};
+    micRec.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      $('#micBtn').textContent='Record voice';$('#micBtn').classList.remove('p');
+      const blob=new Blob(micChunks,{type:micRec.mimeType||'audio/webm'});
+      const ext=(blob.type.includes('mp4')||blob.type.includes('m4a'))?'m4a':blob.type.includes('ogg')?'ogg':'webm';
+      busy('Transcribing voice note…',()=>uploadMediaFile(new File([blob],'voice-note.'+ext,{type:blob.type})));
+    };
+    micRec.start();
+    $('#micBtn').textContent='Stop recording';$('#micBtn').classList.add('p');
+    toast('Recording… click Stop recording when finished');
+  }catch(err){toast('Microphone permission denied or unavailable.');}
 };
 
 function show(signedIn){
