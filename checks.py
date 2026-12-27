@@ -92,7 +92,9 @@ def clean_repeated(label):
     return (prefix + (val or (m.group(2) if m else s))).strip()
 
 def from_gemini(data, source_text):
-    """Validate Gemini's JSON. Returns (findings, number dropped for failing a check)."""
+    """Validate Gemini's JSON (accepting {"items":[...]} or bare list [...]). Returns (findings, dropped)."""
+    if isinstance(data, list):
+        data = {'items': data}
     if not isinstance(data, dict) or not isinstance(data.get('items'), list):
         raise ValueError('items list missing')
     out, dropped = [], 0

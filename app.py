@@ -43,6 +43,7 @@ def secret_key(db):
 def create_app(db=None):
     db = db or default_db()
     store = Store(db)
+    ai.reset_runtime()
     app = Flask(__name__, static_folder='static')
     hosted = bool(os.getenv('RAILWAY_ENVIRONMENT_ID') or os.getenv('RAILWAY_ENVIRONMENT_NAME'))
     app.config.update(SECRET_KEY=secret_key(db), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
@@ -218,7 +219,7 @@ def create_app(db=None):
 
     @app.get('/api/health')
     def health():
-        return jsonify(ok=True, gemini=ai.configured())
+        return jsonify(ok=True, gemini=ai.configured(), gemini_status=ai.status())
 
     @app.get('/api/me')
     def me():
@@ -227,7 +228,26 @@ def create_app(db=None):
         demo = os.getenv('DEMO_PASSWORD')
         profile = {k: user[k] for k in ('username', 'first_name', 'last_name', 'age', 'dob', 'address', 'email')} if user else None
         return jsonify(user=user and user['username'], profile=profile, csrf=session['csrf'], gemini=ai.configured(),
-                       demo={'username': DEMO, 'password': demo} if demo else None)
+                       gemini_status=ai.status(), demo={'username': DEMO, 'password': demo} if demo else None)
+
+    def ai_err_info(e):
+        if isinstance(e, ai.Unavailable):
+            return {'code': e.code, 'message': e.message, 'retryable': e.retryable}
+        if isinstance(e, HTTPException):
+            return {'code': 'quota_exceeded' if e.code == 429 else 'server_error',
+                    'message': e.description or 'Gemini temporarily unavailable.', 'retryable': e.code in (429, 500, 502, 503, 504)}
+        return {'code': 'server_error', 'message': 'Gemini unavailable right now. Using Basic Mode.', 'retryable': True}
+
+    @app.get('/api/gemini/status')
+    def gemini_status_route():
+        return jsonify(status=ai.status())
+
+    @app.post('/api/gemini/test')
+    @signed_in
+    def gemini_test_route():
+        ai_limit()
+        res = ai.test_connection()
+        return jsonify(res)
 
     def start_session(uid):
         session.clear()
@@ -430,7 +450,7 @@ def create_app(db=None):
         if qid:  # a changed interview answer withdraws the earlier, still-unapproved proposals
             store.run("UPDATE queue_items SET status='superseded' WHERE project_id=? AND status='pending' AND answer_id IN "
                       "(SELECT id FROM answers WHERE project_id=? AND qid=?)", pid, pid, qid)
-        note, engine, dropped, cached = '', 'gemini', 0, False
+        note, engine, dropped, cached, ai_error = '', 'gemini', 0, False, None
         if kind == 'interview' and d.get('choice') is True:
             engine = 'user'  # a ticked option needs no AI
             found, dropped = checks.from_rules(d.get('candidates'), text, require_quote=False)
@@ -441,6 +461,7 @@ def create_app(db=None):
                 app.logger.warning('AI unavailable: %s', getattr(e, 'description', e))
                 engine = 'rules'
                 note = 'Rule-based (Gemini unavailable)'
+                ai_error = ai_err_info(e)
                 found, dropped = checks.from_rules(d.get('candidates'), text)
         if kind != 'message':
             # An answer to one question must not raise "missing" for everything it did not mention.
@@ -452,7 +473,8 @@ def create_app(db=None):
             for f in found:
                 f['quote'] = text
         added = add_findings(pid, aid, kind, engine, found)
-        return jsonify(project=view(pid), added=added, dropped=dropped, note=note, cached=cached)
+        return jsonify(project=view(pid), added=added, dropped=dropped, note=note, cached=cached,
+                       ai_error=ai_error, gemini_status=ai.status())
 
     @app.post('/api/projects/<int:pid>/items/<int:iid>')
     @owned
@@ -504,18 +526,20 @@ def create_app(db=None):
     @owned
     def prompt(p):
         accepted, disputed = approved(p['id'])
-        text, note = checks.build_prompt(p['name'], accepted, disputed), ''
+        text, note, ai_error = checks.build_prompt(p['name'], accepted, disputed), '', None
         if body().get('ai') is True and any(i['kind'] == 'requirement' for i in accepted):
             try:
                 if not ai.configured():
-                    raise ai.Unavailable('not configured')
+                    raise ai.Unavailable('not_configured')
                 ai_limit()
                 text = checks.apply_wording(text, ai.wording(accepted))
                 note = 'AI wording: review before use'
-            except (ai.Unavailable, HTTPException):
+            except (ai.Unavailable, HTTPException) as e:
                 note = 'Rule-based (Gemini unavailable)'
+                ai_error = ai_err_info(e)
         return jsonify(prompt=text, note=note, trail=trail(p['id'], accepted),
-                       tasks=checks.task_pack(p['name'], accepted, disputed))
+                       tasks=checks.task_pack(p['name'], accepted, disputed),
+                       ai_error=ai_error, gemini_status=ai.status())
 
     @app.post('/api/projects/<int:pid>/items/<int:iid>/analyse')
     @owned
@@ -532,9 +556,10 @@ def create_app(db=None):
             found = [f for f in found if f['kind'] != 'missing']
             added = add_findings(pid, ans['id'], 'link' if ans['kind'] == 'link' else 'reply', 'gemini', found)
             store.log(pid, 'Client answer analysed with Gemini', next_=f'{added} item(s) queued', src='Gemini', status='Awaiting review')
-            return jsonify(project=view(pid), added=added, dropped=dropped, cached=cached, note='')
-        except (ai.Unavailable, HTTPException):
-            abort(503, 'Gemini unavailable right now. You can review the raw answer as typed.')
+            return jsonify(project=view(pid), added=added, dropped=dropped, cached=cached, note='', gemini_status=ai.status())
+        except (ai.Unavailable, HTTPException) as e:
+            err = ai_err_info(e)
+            return jsonify(error=err['message'], ai_error=err, gemini_status=ai.status()), 503
 
     @app.post('/api/projects/<int:pid>/items/<int:iid>/readings')
     @owned
@@ -543,13 +568,14 @@ def create_app(db=None):
         item = next((i for i in store.items(pid, 'pending', 'accepted') if i['id'] == iid), None)
         if not item:
             abort(404, 'Item not found.')
+        ai_error = None
         if ai.configured():
             try:
                 ai_limit()
-                return jsonify(readings=ai.readings(item, message_of(pid)), engine='gemini')
-            except (ai.Unavailable, HTTPException):
-                pass
-        return jsonify(readings=checks.possible_readings(item), engine='rules')
+                return jsonify(readings=ai.readings(item, message_of(pid)), engine='gemini', gemini_status=ai.status())
+            except (ai.Unavailable, HTTPException) as e:
+                ai_error = ai_err_info(e)
+        return jsonify(readings=checks.possible_readings(item), engine='rules', ai_error=ai_error, gemini_status=ai.status())
 
     @app.post('/api/projects/<int:pid>/sanity-check')
     @owned
@@ -558,7 +584,7 @@ def create_app(db=None):
         accepted, _ = approved(pid)
         st = json.loads(p['state'] or '{}')
         alerts = checks.feasibility(accepted, st.get('est'))
-        engine = 'rules'
+        engine, ai_error = 'rules', None
         if ai.configured() and accepted:
             try:
                 ai_limit()
@@ -568,9 +594,9 @@ def create_app(db=None):
                     if a['title'].lower() not in seen_t:
                         alerts.append(a)
                 engine = 'gemini+rules'
-            except (ai.Unavailable, HTTPException):
-                pass
-        return jsonify(alerts=alerts, engine=engine)
+            except (ai.Unavailable, HTTPException) as e:
+                ai_error = ai_err_info(e)
+        return jsonify(alerts=alerts, engine=engine, ai_error=ai_error, gemini_status=ai.status())
 
     @app.post('/api/projects/<int:pid>/scope-check')
     @owned
@@ -590,17 +616,18 @@ def create_app(db=None):
         est = st.get('est') if isinstance(st.get('est'), dict) else {}
         rate = max(0, float(est.get('rate') or 40))
         currency = str(est.get('currency') or '$')[:4]
-        engine = 'gemini'
+        engine, ai_error = 'gemini', None
         try:
             (found, _), _ = analyse(p, text)
-        except (ai.Unavailable, HTTPException):
+        except (ai.Unavailable, HTTPException) as e:
             engine = 'rules'
+            ai_error = ai_err_info(e)
             found, _ = checks.from_rules(d.get('candidates'), text)
         res = checks.scope_compare(baseline, found, rate=rate)
         total_hours = sum(x['est_hours'] for x in res['out_of_scope'])
         total_cost = round(sum(x['est_cost'] for x in res['out_of_scope']), 2)
         return jsonify(baseline_type=baseline_type, engine=engine, currency=currency, rate=rate,
-                       total_hours=total_hours, total_cost=total_cost, **res)
+                       total_hours=total_hours, total_cost=total_cost, ai_error=ai_error, gemini_status=ai.status(), **res)
 
     @app.post('/api/projects/<int:pid>/change-requests')
     @owned
@@ -705,12 +732,14 @@ def create_app(db=None):
         asked = [a['question'] for a in store.all("SELECT question FROM answers WHERE project_id=? AND question!=''", p['id'])]
         context = {'message': message_of(p['id']), 'approved': [i['label'] for i in accepted], 'already_answered': asked}
         if not ai.configured():
-            abort(503, 'Gemini is not configured. The built-in interview questions still work.')
+            return jsonify(error=ai.SAFE_MESSAGES['not_configured'], gemini_status=ai.status()), 503
         ai_limit()
         try:
-            return jsonify(ai.question(context))
-        except ai.Unavailable:
-            abort(503, 'Gemini unavailable. The built-in interview questions still work; you can retry.')
+            res = ai.question(context)
+            res['gemini_status'] = ai.status()
+            return jsonify(res)
+        except ai.Unavailable as e:
+            return jsonify(error=e.message, ai_error=ai_err_info(e), gemini_status=ai.status()), 503
 
     @app.post('/api/projects/<int:pid>/questions-batch')
     @owned
@@ -727,15 +756,19 @@ def create_app(db=None):
             'approved': [i['label'] for i in accepted],
             'already_answered': asked + answered,
         }
-        raw_qs, gemini_ok = [], False
+        raw_qs, gemini_ok, ai_error = [], False, None
         if ai.configured():
             try:
                 ai_limit()
                 raw_qs = ai.questions_batch(context)
                 gemini_ok = True
-            except (ai.Unavailable, HTTPException):
+            except (ai.Unavailable, HTTPException) as e:
                 raw_qs, gemini_ok = [], False
-        return jsonify(checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=5))
+                ai_error = ai_err_info(e)
+        res = checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=5)
+        res['ai_error'] = ai_error
+        res['gemini_status'] = ai.status()
+        return jsonify(res)
 
     # ---------- client links ----------
     def digest(token):

@@ -1,6 +1,6 @@
 // The server is the source of truth. This file loads its state into the existing views.
 (()=>{
-let csrf='',me=null,meProfile=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false,micRec=null,micChunks=[];
+let csrf='',me=null,meProfile=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false,geminiStatus=null,micRec=null,micChunks=[];
 const api=async(url,method='GET',data)=>{
   const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data&&JSON.stringify(data)});
   const j=await r.json().catch(()=>({error:'The server did not answer. Your text is still here; try again.'}));
@@ -120,7 +120,7 @@ window.loadSmartQuestions=force=>{
   const run=async()=>{
     if(!pid||!S)return;
     const r=await fetch('/api/projects/'+pid+'/questions-batch',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'}).then(res=>res.ok?res.json():null).catch(()=>null);
-    if(S){S.smartQsLoading=false;if(r){S.smartQs=r;render();}}
+    if(S){S.smartQsLoading=false;if(r){if(r.gemini_status)updateAIStatus(r.gemini_status);S.smartQs=r;render();}}
   };
   if(force)return busy('Generating project questions…',run);
   return run();
@@ -142,15 +142,18 @@ window.saveExactDate=iid=>{
 window.runSanity=()=>busy('Checking cross-requirement logic…',async()=>{
   await flush();
   const r=await api('/api/projects/'+pid+'/sanity-check','POST',{});
+  if(r.gemini_status)updateAIStatus(r.gemini_status);
   S.deepAlerts=r.alerts;S.alerts=r.alerts;render();
   toast(r.alerts.length?r.alerts.length+' feasibility alert(s) found':'No cross-requirement conflicts found ('+r.engine+')');
 });
 window.loadReadings=iid=>busy('Generating Possible Readings…',async()=>{
   const r=await api('/api/projects/'+pid+'/items/'+iid+'/readings','POST',{});
+  if(r.gemini_status)updateAIStatus(r.gemini_status);
   S.readings=S.readings||{};S.readings[iid]={items:r.readings,engine:r.engine};render();
 });
 window.analyseLinkItem=iid=>busy('Analysing client answer with Gemini…',async()=>{
   const r=await api('/api/projects/'+pid+'/items/'+iid+'/analyse','POST',{});
+  if(r.gemini_status)updateAIStatus(r.gemini_status);
   load(r.project,'rm');toast(r.added?r.added+' item(s) extracted for review':'Analysed; no extra items found');
 });
 
@@ -160,7 +163,8 @@ window.approvalsTab=()=>{
     <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm">Original: ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${r.asked?`<div class="sm">Question: ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
     ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:8px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
     `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button>${c.r.cls==='U'?`<button onclick="loadReadings(${c.id})">Possible Readings</button>`:''}${r.src==='Client Link Answer'&&hasGemini?`<button onclick="analyseLinkItem(${c.id})">Analyse with Gemini</button>`:''}</div>`}${rdBox}</div>`};
-  return`${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
+  const errBox=S.aiError?`<div class="it" style="border-color:var(--warn-bd)"><div class="row" style="justify-content:space-between"><b>Gemini Unavailable — Using Basic Mode</b><span class="b U">${esc(S.aiError.code||'error')}</span></div><p class="sm" style="margin:6px 0">${esc(S.aiError.message||'')} All existing project data and approvals are preserved.</p><div class="row">${S.lastAiRetry?`<button type="button" class="p" onclick="retryLastGemini()">Retry Gemini</button>`:''}<button type="button" onclick="S.aiError=null;render()">Continue in Basic Mode</button></div></div>`:'';
+  return`${errBox}${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
   <div class="card"><h2>Paste the client’s latest reply</h2><textarea id="rep" maxlength="5000" aria-label="Client reply" placeholder="e.g. The deadline is next week."></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="merge()">Analyse reply</button></div></div>`;
 };
 
@@ -177,7 +181,7 @@ window.draftOverview=()=>busy('Asking Gemini…',async()=>{
 });
 
 window.geminiQ=()=>`<div class="row" style="margin-bottom:12px"><button type="button" onclick="askGemini()">Suggest a question with Gemini</button></div>${S.suggested?`<div class="it">${bg('U','AI Suggestion')}<b>${esc(S.suggested.question)}</b><div class="sm">${esc(S.suggested.why)}</div><div class="row" style="margin-top:8px"><input placeholder="Client’s answer" aria-label="Client answer to the AI question"><button type="button" onclick="merge(this.previousSibling.value,S.suggested.slot||4)">Save answer</button></div></div>`:''}`;
-window.askGemini=()=>busy('Asking Gemini…',async()=>{await flush();S.suggested=await api('/api/projects/'+pid+'/question','POST',{});render()});
+window.askGemini=()=>busy('Asking Gemini…',async()=>{await flush();const r=await api('/api/projects/'+pid+'/question','POST',{});if(r.gemini_status)updateAIStatus(r.gemini_status);S.suggested=r;render()});
 
 function tasksFromLocal(){
   const list=S.tasks&&S.tasks.length?S.tasks:S.items.filter(i=>i.cls==='C').map(i=>({
@@ -205,7 +209,7 @@ window.promptTab=()=>`<div class="card"><h2>Generated instructions</h2><p class=
 ${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
 window.regen=ai=>busy(ai?'Asking Gemini…':'Building…',async()=>{
   if(S.prompt&&!confirm('Replace the current prompt, including your edits?'))return;
-  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});S.prompt=r.prompt;S.trail=r.trail;S.tasks=r.tasks;S.promptNote=r.note;render();
+  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});if(r.gemini_status)updateAIStatus(r.gemini_status);S.prompt=r.prompt;S.trail=r.trail;S.tasks=r.tasks;S.promptNote=r.note;render();
 });
 
 window.scopeTab=()=>{
@@ -233,6 +237,7 @@ window.runScopeCheck=()=>{
   busy('Checking against baseline…',async()=>{
     await flush();
     const r=await api('/api/projects/'+pid+'/scope-check','POST',{text:t,candidates:rulesFor(t,'reply')});
+    if(r.gemini_status)updateAIStatus(r.gemini_status);
     S.scopeCheck=Object.assign(r,{text:t});render();
   });
 };
@@ -330,9 +335,21 @@ window.saveEdit=id=>{const label=$('#edl').value;busy('Saving…',async()=>{cons
 const rulesFor=(t,src)=>{RC=0;const keep=S;S=S||{items:[]};try{return extract(t,src)}finally{S=keep}};
 async function send(data,tab){
   const r=await api('/api/projects/'+pid+'/sources','POST',data);
-  load(r.project,tab);S.note=[r.note,r.cached?'Unchanged text: saved AI result reused.':'',r.dropped?r.dropped+' finding(s) discarded because their evidence did not check out.':''].filter(Boolean).join(' · ');
+  if(r.gemini_status)updateAIStatus(r.gemini_status);
+  load(r.project,tab);
+  S.aiError=r.ai_error||null;
+  S.lastAiRetry=r.ai_error?data:null;
+  S.note=[r.note,r.cached?'Unchanged text: saved AI result reused.':'',r.dropped?r.dropped+' finding(s) discarded because their evidence did not check out.':''].filter(Boolean).join(' · ');
   render();toast(r.added?r.added+' item(s) await your approval':'Saved. No new findings.');
 }
+window.retryLastGemini=()=>{
+  if(!S||!S.lastAiRetry||!pid)return runGeminiTest();
+  const payload=S.lastAiRetry;
+  busy('Retrying with Gemini…',async()=>{
+    await send(payload,S.tab||'rm');
+    if(!S.aiError)toast('Gemini restored and extraction succeeded');
+  });
+};
 analyse=function(){
   const t=$('#req').value.trim();
   if(!t){$('#err').textContent='Please paste a request first.';return}$('#err').textContent='';
@@ -488,21 +505,49 @@ function updateProfileUI(){
   }
 }
 
-function updateAIStatus(on){
-  hasGemini=Boolean(on);
-  const pill=$('#aiStatusPill'),dot=$('#aiDot'),txt=$('#aiText');
+function updateAIStatus(st){
+  if(st&&typeof st==='object'){geminiStatus=st;hasGemini=Boolean(st.configured);}
+  else{hasGemini=Boolean(st);if(!geminiStatus)geminiStatus={configured:hasGemini,connected:false,verified:false,model:'',mode:'basic',error:null};}
+  const pill=$('#aiStatusPill'),dot=$('#aiDot'),txt=$('#aiText'),tbtn=$('#testGeminiBtn');
   if(!pill)return;
   pill.hidden=!me;
-  dot.className='dot '+(hasGemini?'ok':'warn');
-  txt.textContent=hasGemini?'Gemini AI: Active':'Rule Mode';
+  if(tbtn)tbtn.hidden=!me;
+  const conn=Boolean(geminiStatus&&geminiStatus.connected);
+  const ver=Boolean(geminiStatus&&geminiStatus.verified);
+  const cfg=Boolean(geminiStatus&&geminiStatus.configured);
+  dot.className='dot '+(conn?'ok':'warn');
+  if(!cfg)txt.textContent='Basic Mode (No Key)';
+  else if(conn)txt.textContent='Gemini: Connected';
+  else if(ver&&geminiStatus.error)txt.textContent='Basic Mode · Retry';
+  else txt.textContent='Gemini: Test Needed';
 }
 
-$('#aiStatusPill').onclick=()=>{
-  $('#aiModalBody').innerHTML=hasGemini
-    ?`<div class="it"><span class="b C">ACTIVE</span><b>Gemini AI extraction &amp; drafting are enabled</b><p class="sm" style="margin:6px 0 0">Your server has <code>GEMINI_API_KEY</code> and <code>GEMINI_MODEL</code> configured. Every AI output still passes Python quote verification before entering Approvals.</p></div>`
-    :`<div class="it"><span class="b U">NO API KEY</span><b>Running in built-in Rule Mode</b><p class="sm" style="margin:6px 0 0">Rule Mode works offline using regex extraction. For full natural-language extraction (e.g. complex SaaS/gaming requests, AI follow-up questions, and AI overview drafting), add your key from Google AI Studio to <code>.env</code>:</p><pre style="background:var(--bg-elevated);padding:10px;border-radius:8px;overflow:auto;margin:8px 0">GEMINI_API_KEY=your_key_here\nGEMINI_MODEL=gemini-2.5-flash</pre><p class="sm" style="margin:0">Then restart the Flask server.</p></div>`;
+function renderAIModal(){
+  const s=geminiStatus||{configured:hasGemini,connected:false,verified:false,model:'',error:null};
+  const cfg=s.configured,conn=s.connected,err=s.error;
+  let body='';
+  if(!cfg){
+    body=`<div class="it"><span class="b U">BASIC MODE</span><b>Gemini key or model is not configured</b><p class="sm" style="margin:6px 0 0">Basic Mode works offline and preserves all existing data and approvals. Add <code>GEMINI_API_KEY</code> and <code>GEMINI_MODEL</code> to <code>.env</code> and restart, then click Test Gemini.</p></div>`;
+  }else if(conn){
+    body=`<div class="it" style="border-color:var(--ok-bd)"><span class="b C">CONNECTED</span><b>Gemini AI verified and connected</b><p class="sm" style="margin:6px 0 0">Model: <code>${esc(s.model||'gemini')}</code>${s.latency_ms!=null?' · Latency: '+s.latency_ms+' ms':''}${s.checked_at?' · Verified: '+esc(s.checked_at):''}. All AI outputs still pass Python evidence verification.</p></div>`;
+  }else if(s.verified&&err){
+    body=`<div class="it" style="border-color:var(--warn-bd)"><span class="b X">${esc((err.code||'error').toUpperCase())}</span><b>Running in Basic Mode</b><p class="sm" style="margin:6px 0 0">${esc(err.message||'Gemini call failed.')}</p><p class="sm" style="margin:6px 0 0">Your existing messages, projects, and approvals remain safely preserved.</p></div>`;
+  }else{
+    body=`<div class="it"><span class="b U">NOT TESTED YET</span><b>Gemini key detected, waiting for live check</b><p class="sm" style="margin:6px 0 0">Model: <code>${esc(s.model||'—')}</code>. Gemini shows Connected only after a real API call succeeds.</p></div>`;
+  }
+  $('#aiModalBody').innerHTML=body+`<div class="row" style="margin-top:10px"><button type="button" class="p" onclick="runGeminiTest()">${s.verified&&err?'Retry Test Gemini':'Test Gemini'}</button><button type="button" onclick="$('#aiModal').hidden=true">Continue in Basic Mode</button></div>`;
+}
+window.runGeminiTest=()=>busy('Testing Gemini connection…',async()=>{
+  const r=await api('/api/gemini/test','POST',{});
+  if(r.status)updateAIStatus(r.status);
+  if(S&&r.ok)S.aiError=null;
+  renderAIModal();
   $('#aiModal').hidden=false;
-};
+  toast(r.ok?(r.message||'Gemini connected!'):(r.error||'Gemini test failed — Basic Mode active'));
+  if(S)render();
+});
+$('#aiStatusPill').onclick=()=>{renderAIModal();$('#aiModal').hidden=false;};
+if($('#testGeminiBtn'))$('#testGeminiBtn').onclick=()=>{renderAIModal();$('#aiModal').hidden=false;runGeminiTest();};
 
 async function uploadMediaFile(file){
   const fd=new FormData();fd.append('file',file);
@@ -559,13 +604,13 @@ function show(signedIn){
 async function showAuth(){
   me=null;meProfile=null;clearTimeout(timer);S=null;pid=null;allProjects=[];
   $('#wsx').innerHTML='';
-  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);show(false);
+  const m=await api('/api/me');csrf=m.csrf;updateAIStatus(m.gemini_status||m.gemini);show(false);
   $('#demobox').hidden=!m.demo;
   if(m.demo)$('#democred').textContent='Username: '+m.demo.username+' · Password: '+m.demo.password;
 }
 
 async function enter(){
-  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);if(!m.user)return showAuth();me=m.user;meProfile=m.profile||null;show(true);
+  const m=await api('/api/me');csrf=m.csrf;updateAIStatus(m.gemini_status||m.gemini);if(!m.user)return showAuth();me=m.user;meProfile=m.profile||null;show(true);
   $('#preset').hidden=me!=='demo';
   const p=await list();
   if(p.length){load(await api('/api/projects/'+p[0].id),'req');}
