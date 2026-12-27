@@ -132,3 +132,93 @@ class AdvancedFeatures(Base):
         self.assertEqual(len(out['tasks']), 2)
         self.assertTrue(any('Implement: blog' in t['title'] for t in out['tasks']))
         self.assertTrue(any('Verify exclusion: login' in t['title'] for t in out['tasks']))
+
+    def test_profile_registration_email_login_and_me_profile(self):
+        c = self.app.test_client()
+        c.csrf = c.get('/api/me').get_json()['csrf']
+        # Missing profile fields rejected when require_profile=True
+        bad = self.send(c, 'post', '/api/register', require_profile=True, username='alice1', password='password123')
+        self.assertEqual(bad.status_code, 400)
+        # Complete Google/Facebook style registration succeeds and returns profile
+        ok = self.send(c, 'post', '/api/register', require_profile=True,
+                       first_name='Alice', last_name='Sharma', age='24', dob='2002-05-10',
+                       address='12 MG Road, Bengaluru', email='alice@example.com',
+                       username='alicesharma', password='password123')
+        self.assertEqual(ok.status_code, 200)
+        me = c.get('/api/me').get_json()
+        self.assertEqual(me['user'], 'alicesharma')
+        self.assertEqual(me['profile']['first_name'], 'Alice')
+        self.assertEqual(me['profile']['last_name'], 'Sharma')
+        self.assertEqual(me['profile']['age'], 24)
+        self.assertEqual(me['profile']['email'], 'alice@example.com')
+        # Logout then log in using email address instead of username
+        self.send(c, 'post', '/api/logout')
+        c.csrf = c.get('/api/me').get_json()['csrf']
+        login_res = self.send(c, 'post', '/api/login', username='alice@example.com', password='password123')
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(c.get('/api/me').get_json()['user'], 'alicesharma')
+
+    def test_accepted_edit_repeats_exact_date_and_history(self):
+        c = self.client('asha')
+        pid = self.project(c, 'Portfolio')
+        self.reply = {
+            'items': [
+                item('color', 'blue and white colour scheme', 'design'),
+                item('deadline', 'next week', 'timeline'),
+            ]
+        }
+        self.source(c, pid, 'Use a blue and white colour scheme and finish next week.')
+        pending = c.get(f'/api/projects/{pid}').get_json()['pending']
+        for p in pending:
+            self.decide(c, pid, p['id'])
+        proj = c.get(f'/api/projects/{pid}').get_json()
+        dl = next(i for i in proj['accepted'] if i['slot'] == 14)
+        self.assertTrue(dl['needs_exact_date'])
+        # Edit accepted color label with duplicate words & update accepted deadline to exact date
+        col = next(i for i in proj['accepted'] if i['slot'] == 5)
+        self.send(c, 'post', f'/api/projects/{pid}/items/{col["id"]}', action='edit',
+                  label='Design Preferences: blue and white colour scheme')
+        self.send(c, 'post', f'/api/projects/{pid}/items/{dl["id"]}', action='edit',
+                  label='Deadline and Timeline: by 2026-08-15')
+        after = c.get(f'/api/projects/{pid}').get_json()
+        col_after = next(i for i in after['accepted'] if i['id'] == col['id'])
+        dl_after = next(i for i in after['accepted'] if i['id'] == dl['id'])
+        self.assertEqual(col_after['label'], 'Design Preferences: blue and white')
+        self.assertEqual(col_after['quote'], 'blue and white colour scheme')
+        self.assertFalse(dl_after['needs_exact_date'])
+        self.assertTrue(any(h['type'] == 'Requirement edited' for h in dl_after['history']))
+
+    def test_smart_questions_filtering_priorities_and_rule_fallback(self):
+        c = self.client('asha')
+        pid = self.project(c, 'Portfolio')
+        self.reply = {
+            'items': [
+                item('type', 'portfolio website', 'type'),
+                item('Home page', 'Home', 'pages'),
+            ]
+        }
+        self.source(c, pid, 'Create a portfolio website with Home page.')
+        for p in c.get(f'/api/projects/{pid}').get_json()['pending']:
+            self.decide(c, pid, p['id'])
+        # Mock Gemini batch output containing:
+        # 1) valid missing objective question, 2) settled 'type' question (drop), 3) assumed Stripe question (drop)
+        self.reply = {
+            'questions': [
+                {'question': 'What is the main purpose of your portfolio and what should visitors do?', 'why': 'Clarifies goals', 'category': 'objective'},
+                {'question': 'What kind of website are you building?', 'why': 'Type', 'category': 'type'},
+                {'question': 'Will you connect Stripe payments for checkout?', 'why': 'Payments', 'category': 'integrations'},
+            ]
+        }
+        with mock.patch('app.ai.configured', return_value=True):
+            out = self.send(c, 'post', f'/api/projects/{pid}/questions-batch').get_json()
+        qs = out['questions']
+        self.assertTrue(any('main purpose' in q['question'] and q['source_mode'] == 'Gemini AI' for q in qs))
+        self.assertFalse(any('kind of website' in q['question'].lower() for q in qs))
+        self.assertFalse(any('stripe' in q['question'].lower() for q in qs))
+        self.assertTrue(all(q['priority'] in ('P1', 'P2', 'P3') for q in qs))
+        # When Gemini fails / unconfigured, Rule Mode fallback runs cleanly
+        with mock.patch('app.ai.configured', return_value=False):
+            rules_out = self.send(c, 'post', f'/api/projects/{pid}/questions-batch').get_json()
+        self.assertEqual(rules_out['mode'], 'rules')
+        self.assertTrue(len(rules_out['questions']) >= 3)
+        self.assertTrue(all(q['source_mode'] == 'Rule Mode' for q in rules_out['questions']))

@@ -34,13 +34,9 @@
 
       <div class="sb-scroll">
         <div class="sb-actions" id="sbPrimary" hidden>
-          <button class="sb-item" id="pnew" type="button">
+          <button class="sb-item" id="pnew" type="button" data-tip="Start a new project chat or paste a fresh client request." title="Start a new project chat or paste a fresh client request.">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             <span>New project</span>
-          </button>
-          <button class="sb-item" id="iv0" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Guided interview</span>
           </button>
         </div>
 
@@ -66,6 +62,10 @@
           <button type="button" id="preset" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
             <span>Reset demo data</span>
+          </button>
+          <button type="button" id="switchAcctBtn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            <span>Switch account / Login</span>
           </button>
           <button type="button" class="danger" id="outMenuBtn" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -93,30 +93,26 @@
           </button>
           <div class="proj-select-wrap" id="pbar" hidden>
             <select id="plist" class="top-select" aria-label="Your projects"></select>
-            <button class="icon-btn" id="pren" type="button" title="Rename project" aria-label="Rename project">
+            <button class="icon-btn" id="pren" type="button" data-tip="Rename the currently open project." title="Rename project" aria-label="Rename project">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
-            <button class="icon-btn" id="pdel" type="button" title="Delete project" aria-label="Delete project">
+            <button class="icon-btn" id="pdel" type="button" data-tip="Delete this project and all its history permanently." title="Delete project" aria-label="Delete project">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
             </button>
           </div>
         </div>
 
         <div class="tb-right">
-          <button class="pill-btn" id="aiStatusPill" type="button" hidden title="Gemini AI status &amp; setup">
+          <button class="pill-btn" id="aiStatusPill" type="button" hidden data-tip="Shows whether Gemini AI is active or Rule Mode is running." title="Shows whether Gemini AI is active or Rule Mode is running.">
             <span class="dot warn" id="aiDot"></span>
             <span class="ai-text" id="aiText">Rule Mode</span>
           </button>
-          <button class="icon-btn" id="themeBtn" type="button" title="Toggle Dark / Light mode" aria-label="Toggle Dark / Light mode">
+          <button class="icon-btn" id="themeBtn" type="button" data-tip="Switch between dark and light display colours." title="Toggle Dark / Light mode" aria-label="Toggle Dark / Light mode">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           </button>
-          <button class="pill-btn" id="histBtn" type="button" hidden title="View activity history">
+          <button class="pill-btn" id="histBtn" type="button" hidden data-tip="View the full log of every message, reply, edit, and approval." title="See every message, edit, and approval in this project.">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
             <span>History</span>
-          </button>
-          <button class="pill-btn" id="pdfToggleBtn" type="button" hidden title="Open Summary &amp; Brief panel">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            <span id="pdfToggleLabel">Brief &amp; Summary</span>
           </button>
           <button class="pill-btn p" id="topSignInBtn" type="button" hidden>Sign in</button>
         </div>
@@ -125,22 +121,73 @@
       <main class="main-scroll" id="mainScroll">
         <!-- Auth Card (Shown when signed out) -->
         <section class="auth-wrap" id="auth" hidden>
-          <h1>Sign in to BriefReady</h1>
+          <h1 id="authHeading">Sign in to BriefReady</h1>
           <p class="sm">Turn vague client messages into verified project briefs—no guessing, no hidden assumptions.</p>
           <div class="demo-card" id="demobox" hidden>
             <p class="sm" style="margin:0 0 6px">Judging or testing? Use the shared demo account (sample data only).</p>
             <p class="sm" id="democred" style="margin:0 0 10px;font-weight:600"></p>
             <button class="p" id="demobtn" type="button" style="width:100%">Open the demo</button>
           </div>
+          <div class="auth-tabs" role="tablist" aria-label="Account mode">
+            <button type="button" class="auth-tab on" id="authTabIn" role="tab" aria-selected="true">Sign in</button>
+            <button type="button" class="auth-tab" id="authTabReg" role="tab" aria-selected="false">Create account</button>
+          </div>
           <form id="authf">
-            <input id="user" placeholder="Username" aria-label="Username" autocomplete="username" required>
-            <input id="pass" type="password" placeholder="Password (8 or more characters)" aria-label="Password" autocomplete="current-password" required>
-            <div class="row" style="margin-top:4px">
-              <button class="p" type="submit" style="flex:1">Sign in</button>
-              <button type="button" id="reg" style="flex:1">Create account</button>
+            <div class="auth-field">
+              <label for="user">Username or Email</label>
+              <input id="user" placeholder="Username or email address" aria-label="Username or email" autocomplete="username" required>
             </div>
+            <div class="auth-field">
+              <label for="pass">Password</label>
+              <input id="pass" type="password" placeholder="Password (8 or more characters)" aria-label="Password" autocomplete="current-password" required>
+            </div>
+            <button class="p" type="submit" style="width:100%;margin-top:4px">Sign in</button>
           </form>
-          <p class="sm" style="margin-top:10px">New account: username of 3-64 characters with no spaces (an email is fine); password of 8 or more characters.</p>
+          <form id="regf" hidden>
+            <div class="auth-grid">
+              <div class="auth-field">
+                <label for="regFirst">First name</label>
+                <input id="regFirst" placeholder="First name" autocomplete="given-name" required>
+              </div>
+              <div class="auth-field">
+                <label for="regLast">Last name</label>
+                <input id="regLast" placeholder="Last name" autocomplete="family-name" required>
+              </div>
+            </div>
+            <div class="auth-grid">
+              <div class="auth-field">
+                <label for="regDob">Date of birth</label>
+                <input id="regDob" type="date" autocomplete="bday" required>
+              </div>
+              <div class="auth-field">
+                <label for="regAge">Age</label>
+                <input id="regAge" type="number" min="1" max="120" placeholder="Age" required>
+              </div>
+            </div>
+            <div class="auth-field">
+              <label for="regEmail">Email address</label>
+              <input id="regEmail" type="email" placeholder="you@example.com" autocomplete="email" required>
+            </div>
+            <div class="auth-field">
+              <label for="regAddr">Address</label>
+              <input id="regAddr" placeholder="Street, city, country" autocomplete="street-address" required>
+            </div>
+            <div class="auth-field">
+              <label for="regUser">Username</label>
+              <input id="regUser" placeholder="3-64 characters, no spaces" autocomplete="username" required>
+            </div>
+            <div class="auth-grid">
+              <div class="auth-field">
+                <label for="regPass">Password</label>
+                <input id="regPass" type="password" placeholder="8+ characters" autocomplete="new-password" required>
+              </div>
+              <div class="auth-field">
+                <label for="regPass2">Confirm password</label>
+                <input id="regPass2" type="password" placeholder="Repeat password" autocomplete="new-password" required>
+              </div>
+            </div>
+            <button class="p" type="submit" id="reg" style="width:100%;margin-top:4px">Create account</button>
+          </form>
           <div id="autherr" role="alert" style="color:var(--err-fg);font-size:13px;margin-top:6px"></div>
         </section>
 
@@ -173,9 +220,10 @@
         <!-- Active Project Center View -->
         <section class="center-col" id="wsx" hidden></section>
 
-        <footer class="center-col app-footer" id="priv">
-          <b>Privacy:</b> Your account name, a hashed password, your projects, client messages, replies, answers, approvals and history are stored on this app’s server until you delete the project. Client messages, replies and typed answers are <b>sent to Google Gemini</b> for analysis when AI is configured. A sign-in cookie is used, and an unsent draft stays in this browser until you sign out. Do not paste passwords or other secrets. AI and rules can be wrong, so review every item.
-        </footer>
+        <details class="center-col app-footer priv-details" id="priv">
+          <summary>Privacy &amp; data notice (click to read how messages and AI work)</summary>
+          <p>Your account profile, hashed password, projects, client messages, replies, answers, approvals and history are stored on this app’s server until you delete the project. Client messages, replies and typed answers are <b>sent to Google Gemini</b> for analysis when AI is configured. A sign-in cookie is used, and an unsent draft stays in this browser until you sign out. Do not paste passwords or secrets. AI and rules can make mistakes, so review every item.</p>
+        </details>
       </main>
     </div>
 
@@ -183,11 +231,11 @@
     <aside class="right-pane" id="rightPane" aria-label="Brief and summary panel">
       <div class="rp-top">
         <div class="rp-tabs" id="rpTabs" role="tablist">
-          <button type="button" class="rp-tab" data-rp="br">Brief</button>
-          <button type="button" class="rp-tab" data-rp="sum">Summary</button>
-          <button type="button" class="rp-tab" data-rp="msg">Messages</button>
-          <button type="button" class="rp-tab" data-rp="rd">Readiness</button>
-          <button type="button" class="rp-tab" data-rp="hs">History</button>
+          <button type="button" class="rp-tab" data-rp="br" data-tip="View and edit the full formatted Project Brief PDF.">Brief</button>
+          <button type="button" class="rp-tab" data-rp="sum" data-tip="See quick totals of confirmed, unclear, missing, and risky items.">Summary</button>
+          <button type="button" class="rp-tab" data-rp="msg" data-tip="Read all original client messages and replies with highlighted proof.">Messages</button>
+          <button type="button" class="rp-tab" data-rp="rd" data-tip="Check whether all critical details are complete before building.">Readiness</button>
+          <button type="button" class="rp-tab" data-rp="hs" data-tip="Track every change, approval, and reply recorded in this project.">History</button>
         </div>
         <div class="rp-tools">
           <button class="icon-btn" id="rpCopyBtn" type="button" title="Copy brief" aria-label="Copy brief">
@@ -231,7 +279,7 @@
     ['objective',1,'Objective',R('\\b(?:objective|goal|purpose|aim)\\b[^.;!?]*?\\b(?:is|are|will be|should be)\\b\\s+([^.;!?]+)'),1],
     ['objective',1,'Objective',R('\\b(?:in order to|so that)\\s+([^.;!?]+)|\\bto (?:sell|promote|showcase|manage|book|collect|generate|display|share|advertise|market|teach|track|help|compare|recommend|find|connect)\\b[^.;!?]*'),1],
     ['pagecount',3,'Page count',R('\\b'+NUM+'[- ]pages?\\b'),1],['page',3,'Page',R('(?:\\b'+PGW+'\\b(?=[^.;!?]*\\bpages?\\b)|(?<=\\bpages?\\s*(?::|like|such as|\\()[^.;!?]{0,90})\\b'+PGW+'\\b)'),12],
-    ['color',5,'Colour scheme',R('\\b'+COL+'(?:\\s*(?:and|&|,)\\s*'+COL+')?\\s+colou?r(?:\\s+scheme)?'),1],
+    ['color',5,'Colour scheme',R('\\b('+COL+'(?:\\s*(?:and|&|,)\\s*'+COL+')?)\\s+colou?r(?:\\s+scheme)?'),1],
     ['style',5,'Design style',R('\\b(?:dark[- ]themed?|light[- ]themed?|minimal(?:ist)?\\s+(?:style|design|theme|look)|corporate\\s+(?:style|design)|bold\\s+(?:style|design))\\b'),2],
     ['deadline',14,'Deadline',R(DL),3],['deadline',14,'Deadline',R('\\b(?:deadline|due date|delivery|launch|go[- ]live)\\b[^.;!?]*?\\b(?:is|by|on|in|will be|should be|to be)\\b\\s+([^.;!?]+)'),1],
     ['budget',13,'Budget',R('(?:[$₹£€]\\s?\\d(?:[\\d,.]*\\d)?\\s?k?|\\b\\d(?:[\\d,]*\\d)?\\s?(?:usd|dollars|rupees|inr|eur|gbp)\\b)'),1],['budget',13,'Budget',R('\\bbudget\\b[^.;!?]*?(?:\\bis\\b|\\bof\\b|\\baround\\b|\\babout\\b|\\bunder\\b|:)\\s*([^.;!?]+)'),1,m=>/\d/.test(m[1])],
@@ -440,27 +488,70 @@
     }
 
     const SB_NAV=[
-      ['req','Requirements','<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'],
-      ['dec','Decisions','<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/>'],
-      ['q','Questions','<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'],
-      ['rm','Approvals','<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'],
-      ['sc','Scope Guard','<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'],
-      ['est','Estimate & Quote','<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
-      ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'],
-      ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
-      ['pr','Build Prompt','<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'],
-      ['cl','Client Link','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>']
+      ['req','Requirements','<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>','See what the client wants, what is unclear, and what is still missing.'],
+      ['dec','Decisions','<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/>','Check which important project choices are settled and which are still open.'],
+      ['q','Questions','<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>','See questions to ask the client and send a shareable link in one click.'],
+      ['rm','Approvals','<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>','Review and approve new client messages or replies before adding them to the brief.'],
+      ['sc','Scope Guard','<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>','Check if extra client asks are out of scope and create a change request.'],
+      ['est','Estimate & Quote','<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>','Estimate hours, costs, and payment stages to build a quote.'],
+      ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>','View short bullet-point highlights of confirmed requirements to copy or share.'],
+      ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>','Step-by-step guided questions to fill missing details faster.'],
+      ['pr','Build Prompt','<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>','Turn approved requirements into ready-to-use developer instructions.'],
+      ['cl','Client Link','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>','Create and manage client answer links and final sign-off links.']
     ];
+
+    const WHY_SLOT={
+      0:'Defines what kind of product you are building so screens fit the real goal.',
+      1:'Explains why the project exists so features stay focused on what matters.',
+      2:'Shapes the tone, navigation, and simplicity for the people using it.',
+      3:'Lists every page or screen needed so nothing important is forgotten.',
+      4:'Captures interactive features like forms or search, which drive build effort.',
+      5:'Sets the look, colours, and style early so design needs less rework.',
+      6:'Clarifies logo and brand rules so the build matches the client identity.',
+      7:'Makes sure someone is responsible for written text so launch does not stall.',
+      8:'Clarifies who supplies photos, graphics, and videos on time.',
+      9:'Defines what normal visitors, users, and admins can view or edit.',
+      10:'Login and account security affect development time and data safety.',
+      11:'Finds third-party services like payments or maps that need extra setup.',
+      12:'Captures preferred hosting, browser, or tech stack limits early.',
+      13:'Helps match features and tech choices to what the client can afford.',
+      14:'Gives an exact target launch date so work can be planned realistically.',
+      15:'Clarifies who handles hosting, domain, testing, and final approvals.'
+    };
+    const srcLabel=s=>({'Interview Answer':'Interview','interview':'Interview','Client Link Answer':'Client Link','link':'Client Link','request':'Client Message','message':'Client Message','reply':'Reply Merge'}[s]||s||'Client Message');
+    function cleanRepeatedLabel(s){
+      let txt=String(s||'').trim();
+      const m=txt.match(/^([^:]{1,40}:\s*)(.+)$/);
+      const pre=m?m[1]:'',body=m?m[2]:txt;
+      let cleaned=body.replace(/\b([a-z0-9]+)(?:\s+\1\b)+/gi,'$1');
+      if(/colou?r|design/i.test(pre))cleaned=cleaned.replace(/\s+(?:colou?r\s+scheme|design\s+preferences?)$/i,'');
+      if(/budget/i.test(pre))cleaned=cleaned.replace(/\s+budget$/i,'');
+      return (pre+cleaned).trim();
+    }
+    const REL_TIME_RE=/\b(next week|this week|next month|this month|tomorrow|tonight|end of (?:the )?(?:week|month)|soon|asap|quickly|fast|urgently|urgent|in a week|in \d+(?:-\d+)? (?:days?|weeks?|months?)|within \d+(?:-\d+)? (?:days?|weeks?|months?)|(?:a )?few (?:days?|weeks?|months?))\b/i;
+    const EXACT_DATE_RE=/(\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{2,4}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b)/i;
+    const needsExactDateJs=i=>Boolean(i&&(i.needs_exact_date||(i.slot===14&&i.cls==='C'&&REL_TIME_RE.test(i.label+' '+i.quote)&&!EXACT_DATE_RE.test(i.label+' '+i.quote))));
 
     function hasWork(){
       return Boolean(S&&(S.text||S.items.length||(S.gaps&&S.gaps.length)||S.pending.length||(S.msgs&&S.msgs.length)||S.iv||S.tab==='iv'));
+    }
+
+    function autoRevealBrief(){
+      if(!S||UI.rpOpen||UI.userClosedBrief)return;
+      const openQs=qlist().filter(q=>!(S.qs[q.n]||{}).rm&&!(S.qs[q.n]||{}).res);
+      const pendingDone=S.pending.length===0;
+      const ivDone=S.iv&&(S.iv.stopped||(typeof cand==='function'&&cand().length===0));
+      const allQsDone=(openQs.length===0&&S.items.some(i=>i.cls==='C'))||ivDone;
+      if(pendingDone&&allQsDone){
+        UI.rpTab='br';
+        UI.rpOpen=true;
+      }
     }
 
     function syncShellChrome(){
       const sh=$('#shell');
       const hasS=hasWork();
       $('#sbWorkspace').hidden=!hasS;
-      $('#pdfToggleBtn').hidden=!hasS;
       $('#histBtn').hidden=!hasS;
       if(!hasS){
         UI.rpOpen=false;UI.rpWide=false;
@@ -468,9 +559,7 @@
       }else{
         sh.classList.toggle('right-open',UI.rpOpen);
         sh.classList.toggle('right-wide',UI.rpOpen&&UI.rpWide);
-        $('#pdfToggleBtn').classList.toggle('on',UI.rpOpen&&UI.rpTab!=='hs');
         $('#histBtn').classList.toggle('on',UI.rpOpen&&UI.rpTab==='hs');
-        $('#pdfToggleLabel').textContent=(UI.rpOpen?'Brief · ':'Brief & Summary · ')+cov().pct+'%';
       }
       const mob=window.innerWidth<=960;
       const backdrop=(mob&&(!sh.classList.contains('left-closed')||UI.rpOpen));
@@ -483,6 +572,7 @@
       if(!S)return;
       if(rpTab)UI.rpTab=rpTab;
       UI.rpOpen=true;
+      UI.userClosedBrief=false;
       if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
       renderRightPane();
       renderSidebarNav();
@@ -490,8 +580,8 @@
     }
     function toggleRightPane(rpTab){
       if(!S)return;
-      if(UI.rpOpen&&(!rpTab||UI.rpTab===rpTab)){UI.rpOpen=false;UI.rpWide=false;}
-      else{if(rpTab)UI.rpTab=rpTab;UI.rpOpen=true;renderRightPane();}
+      if(UI.rpOpen&&(!rpTab||UI.rpTab===rpTab)){UI.rpOpen=false;UI.rpWide=false;UI.userClosedBrief=true;}
+      else{if(rpTab)UI.rpTab=rpTab;UI.rpOpen=true;UI.userClosedBrief=false;renderRightPane();}
       renderSidebarNav();
       syncShellChrome();
     }
@@ -500,13 +590,13 @@
       const box=$('#sbTabs');
       if(!S){box.innerHTML='';return;}
       const cur=S.tab;
-      box.innerHTML=SB_NAV.map(([k,l,icon])=>{
+      box.innerHTML=SB_NAV.map(([k,l,icon,tip])=>{
         const badge=(k==='rm'&&S.pending.length)?`<span class="sb-badge">${S.pending.length}</span>`:'';
-        return`<button type="button" class="sb-item ${k===cur?'on':''}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
+        return`<button type="button" class="sb-item ${k===cur?'on':''}" data-tip="${esc(tip)}" title="${esc(tip)}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
       }).join('')+
-      `<div class="sb-label" style="margin-top:6px">Side panel (PDF &amp; Health)</div>`+
-      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='br'?'on':''}" onclick="openRightPane('br')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Project Brief (PDF)</span></button>`+
-      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='rd'?'on':''}" onclick="openRightPane('rd')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Readiness</span></button>`;
+      `<div class="sb-label" style="margin-top:6px">Summary &amp; Checks</div>`+
+      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='br'?'on':''}" data-tip="View, edit, copy, or print the final Summary and Project Brief PDF." title="View, edit, copy, or print the final Summary and Project Brief PDF." onclick="openRightPane('br')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Project Brief (PDF)</span></button>`+
+      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='rd'?'on':''}" data-tip="See if the project is ready to build and what blockers are left." title="See if the project is ready to build and what blockers are left." onclick="openRightPane('rd')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Readiness</span></button>`;
     }
 
     window.selectView=k=>{
@@ -545,7 +635,7 @@
         out=readiness();
       }else if(UI.rpTab==='hs'){
         out=`<div class="card"><h2>Activity history</h2><p class="sm">Append-only audit trail saved on the server with this project.</p></div>`+
-        (S.hist.length?S.hist.slice().reverse().map(e=>`<div class="it sm"><b>${e.id} · ${esc(e.type)}</b> · ${esc(e.t)}<br>Requirement: ${esc(e.rid||'—')} · Source: ${esc(e.src)}<br>Previous: ${esc(e.prev)} → New: ${esc(e.next)}<br>Status: ${esc(e.status)}</div>`).join(''):'<p class="sm">No events yet.</p>');
+        (S.hist.length?S.hist.slice().reverse().map(e=>`<div class="it sm"><b>${e.id} · ${esc(e.type)}</b> · ${esc(e.t)}<br>Requirement: ${esc(e.rid||'—')} · Source: ${esc(srcLabel(e.src))}<br>Previous: ${esc(e.prev)} → New: ${esc(e.next)}<br>Status: ${esc(e.status)}</div>`).join(''):'<p class="sm">No events yet.</p>');
       }
       $('#rpBody').innerHTML=out;
     }
@@ -553,28 +643,53 @@
     function render(){
       if(!S)return;
       if(S.tab==='br'||S.tab==='rd'||S.tab==='hs'){UI.rpTab=S.tab;UI.rpOpen=true;S.tab='req';}
+      autoRevealBrief();
       const sl=slots(),RL=rel(sl),st=RL.filter(s=>s.status==='Settled').length,tab=S.tab,qs=qlist(),cv=cov(),gt=gate();
-      const ci=S.items.filter(i=>i.cls==='C'),ui=S.items.filter(i=>i.cls==='U'),open=sl.filter(s=>s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length));
-      $('#pdfToggleLabel').textContent=UI.rpOpen?`Brief · ${cv.pct}%`:`Brief & Summary · ${cv.pct}%`;
+      const rawCi=S.items.filter(i=>i.cls==='C'),ci=[],seenC=new Set();
+      rawCi.forEach(i=>{const sig=i.slot+'|'+(i.flags.includes('Excluded')?'X':'C')+'|'+cleanRepeatedLabel(i.label).toLowerCase();if(!seenC.has(sig)){seenC.add(sig);ci.push(i);}});
+      const ui=S.items.filter(i=>i.cls==='U'),open=sl.filter(s=>s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length));
 
       let h='';
       if(tab==='req'){
         const ord=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>ord(y)-ord(x));
-        const card=i=>{const rdBox=i.cls==='U'&&S.readings&&S.readings[i.qid]?`<div class="card" style="margin:8px 0 0;padding:10px"><div class="sm" style="font-weight:700;margin-bottom:6px">Possible Readings (${esc(S.readings[i.qid].engine||'rules')})</div>${S.readings[i.qid].items.map(r=>`<div class="it sm" style="margin-bottom:6px"><b>${esc(r.title)}</b> ${r.hours_hint?`<span class="b M">${esc(r.hours_hint)}</span>`:''}<br>${esc(r.meaning)}</div>`).join('')}</div>`:'';
-          return`<div class="it">${bg(i.cls,i.cls==='C'?'CONFIRMED':'UNCLEAR')}${i.flags.map(f=>bg(f==='Excluded'?'X':'U',f.toUpperCase())).join('')}<b>${esc(i.label)}</b><div class="q">${evidence(i)}</div><div class="sm">${i.cls==='U'?(i.intent&&i.intent!=='Explicit'?'Classified as '+i.intent+': not treated as a confirmed requirement.':'Vague wording: the client has not said what it means.'):i.flags.includes('Excluded')?'The client excluded this. It is not a requested feature.':i.flags.includes('Conditional')?'Applies only if the stated condition is met.':'Approved by you.'}</div><div class="row" style="margin-top:6px"><span class="sm">ID ${i.rid} · ${esc(i.src)}${i.ai?' · AI Suggestion, approved':''}${i.original?' · edited from “'+esc(i.original)+'”':''}</span>${i.cls==='U'&&i.qid&&typeof loadReadings==='function'?`<button type="button" class="sp" style="padding:3px 10px;font-size:12px" onclick="loadReadings(${i.qid})">Possible Readings</button>`:''}</div>${rdBox}</div>`;};
+        const localClashes=[];
+        for(let a=0;a<ci.length;a++){
+          for(let b=a+1;b<ci.length;b++){
+            if(ci[a].key===ci[b].key&&(ci[a].flags.includes('Excluded')!==ci[b].flags.includes('Excluded'))){
+              localClashes.push({severity:'high',title:'Conflicting requirement: '+ci[a].key.replace(/^feat:/,''),why:`“${cleanRepeatedLabel(ci[a].label)}” clashes with “${cleanRepeatedLabel(ci[b].label)}”.`,action:'Review and keep only the correct requirement in Approvals or edit below.',engine:'auto-conflict'});
+            }
+          }
+        }
+        const autoWarn=ci.filter(needsExactDateJs).map(i=>({severity:'medium',title:'Ask for exact target date',why:`“${esc(i.quote||cleanRepeatedLabel(i.label))}” is relative timing rather than a calendar date.`,action:'Set an exact YYYY-MM-DD launch date inside the Timeline card below.',engine:'auto-check'}));
+        const card=i=>{
+          const cleanLab=cleanRepeatedLabel(i.label);
+          const relDate=needsExactDateJs(i);
+          const hasClash=(i.clash&&i.clash.length)||localClashes.some(c=>c.why.includes(cleanLab));
+          const rdBox=i.cls==='U'&&S.readings&&S.readings[i.qid]?`<div class="card" style="margin:8px 0 0;padding:10px"><div class="sm" style="font-weight:700;margin-bottom:6px">Possible Readings (${esc(S.readings[i.qid].engine||'rules')})</div>${S.readings[i.qid].items.map(r=>`<div class="it sm" style="margin-bottom:6px"><b>${esc(r.title)}</b> ${r.hours_hint?`<span class="b M">${esc(r.hours_hint)}</span>`:''}<br>${esc(r.meaning)}</div>`).join('')}</div>`:'';
+          const itemHist=(i.history&&i.history.length)?i.history:(S.hist||[]).filter(hh=>hh.rid===i.rid);
+          const histHtml=`<div class="req-hist"><div class="sm" style="font-weight:700;margin-bottom:4px">Requirement change history</div><div class="sm">• Captured from <b>${esc(srcLabel(i.src))}</b>${i.quote?` (“${esc(i.quote)}”)`:''}</div>${itemHist.map(hh=>`<div class="sm">• ${esc(hh.t)}: <b>${esc(hh.type)}</b>${hh.prev&&hh.prev!=='—'?` — ${esc(hh.prev)} → ${esc(hh.next)}`:''} (${esc(srcLabel(hh.src))})</div>`).join('')}</div>`;
+          const dateBox=relDate?`<div class="row" style="margin-top:8px"><span class="b U">Exact Date Needed</span><input type="date" id="exactDate_${i.qid}" style="max-width:170px"><button type="button" onclick="saveExactDate(${i.qid})">Set exact date</button></div>`:'';
+          const editBox=(S.reqEditing===i.qid)?`<div class="row" style="margin-top:8px"><input id="reqEdInput" maxlength="400" value="${esc(cleanLab)}" style="flex:1"><button type="button" class="p" onclick="saveReqEdit(${i.qid})">Save edit</button><button type="button" onclick="S.reqEditing=0;render()">Cancel</button></div>`:`<div class="row" style="margin-top:8px">${i.qid?`<button type="button" onclick="S.reqEditing=${i.qid};render()">Edit requirement</button>`:''}${i.cls==='U'&&i.qid&&typeof loadReadings==='function'?`<button type="button" onclick="loadReadings(${i.qid})">Possible Readings</button>`:''}</div>`;
+          const openDef=(relDate||hasClash||S.reqEditing===i.qid)?'open':'';
+          return`<details class="it req-card" ${openDef}><summary>${bg(i.cls,i.cls==='C'?'CONFIRMED':'UNCLEAR')}${i.flags.map(f=>bg(f==='Excluded'?'X':'U',f.toUpperCase())).join('')}${hasClash?bg('X','CONFLICT'):''}${relDate?bg('U','EXACT DATE NEEDED'):''}<b>${esc(cleanLab)}</b><span class="b M sp">${esc(srcLabel(i.src))}</span></summary><div class="req-body"><div class="q">${evidence(i)}</div>${i.original?`<div class="sm" style="margin-top:4px"><b>Original wording preserved:</b> ${esc(i.original)}</div>`:''}<div class="sm" style="margin-top:4px">${i.cls==='U'?(i.intent&&i.intent!=='Explicit'?'Classified as '+i.intent+': not treated as a confirmed requirement.':'Vague wording: the client has not said what it means.'):i.flags.includes('Excluded')?'The client excluded this. It is not a requested feature.':i.flags.includes('Conditional')?'Applies only if the stated condition is met.':'Confirmed requirement (original client quote preserved).'}</div><div class="sm" style="margin-top:4px">ID ${i.rid} · Source: <b>${esc(srcLabel(i.src))}</b></div>${dateBox}${editBox}${rdBox}${histHtml}</div></details>`;
+        };
         const gr=(t,a)=>a.length?`<h3 class="gh">${t} (${a.length})</h3>`+srt(a).map(card).join(''):'';
-        const mg=(t,tier)=>{const x=open.filter(s=>s.tier===tier).sort(bySc);return x.length?`<h3 class="gh">${t}</h3>`+x.map(s=>`<div class="it">${bg('M',s.status==='Missing'?'MISSING':'NEEDS DETAIL')}<b>${s.name}</b><div class="sm">${tier==='Optional'?'Optional: only if the client cares. Safe to skip.':'Not established by the request. Marked “To be confirmed”.'}</div></div>`).join(''):'';};
-        const al=(typeof alertsCard==='function')?alertsCard():'';
-        h+=`<div class="view-head"><div><h2>Requirements</h2><p>${ci.length} confirmed · ${ui.length} unclear · ${st}/${RL.length} decisions settled</p></div><div class="row">${S.pending.length?`<button class="p" type="button" onclick="selectView('rm')">Review ${S.pending.length} pending</button>`:''}${typeof runSanity==='function'?'<button type="button" onclick="runSanity()">Deep Sanity Check</button>':''}<button type="button" onclick="openRightPane('sum')">Open Summary</button></div></div>`;
-        h+=al+gr('Confirmed',ci)+gr('Unclear',ui)+mg('Missing: most important','Critical')+mg('Missing: important','Important')+mg('Optional: can be skipped','Optional');
+        const mg=(t,tier)=>{const x=open.filter(s=>s.tier===tier).sort(bySc);return x.length?`<h3 class="gh">${t} (${x.length})</h3>`+x.map(s=>`<details class="it req-card"><summary>${bg('M',s.status==='Missing'?'MISSING':'NEEDS DETAIL')}<b>${s.name}</b><span class="sm sp">${esc(tier)}</span></summary><div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(WHY_SLOT[s.n]||'Clarifies scope before build starts.')}</div><div class="row" style="margin-top:8px"><button type="button" onclick="selectView('q')">Ask in Questions</button></div></div></details>`).join(''):'';};
+        const al=(typeof alertsCard==='function')?alertsCard(localClashes.concat(autoWarn)):'';
+        const sq=(typeof smartQuestionsCard==='function')?smartQuestionsCard():'';
+        h+=`<div class="view-head"><div><h2>Requirements</h2><p><b>${ci.length}</b> Confirmed Requirement${ci.length===1?'':'s'} · <b>${ui.length}</b> Needs Clarification · <b>${st} of ${RL.length}</b> Project Decisions Settled</p></div><div class="row">${S.pending.length?`<button class="p" type="button" onclick="selectView('rm')">Review ${S.pending.length} pending</button>`:''}${typeof runSanity==='function'?'<button type="button" onclick="runSanity()">Deep Sanity Check</button>':''}</div></div>`;
+        h+=al+sq+gr('Confirmed',ci)+gr('Unclear',ui)+mg('Missing: most important','Critical')+mg('Missing: important','Important')+mg('Optional: can be skipped','Optional');
       }else if(tab==='dec'){
         const al=(typeof alertsCard==='function')?alertsCard():'';
         h+=`<div class="view-head"><div><h2>Decisions</h2><p>${st} of ${RL.length} relevant decisions settled.</p></div><div class="row">${typeof runSanity==='function'?'<button type="button" onclick="runSanity()">Deep Sanity Check</button>':''}<button type="button" onclick="openRightPane('rd')">Open Readiness</button></div></div><div class="bar"><i style="width:${RL.length?st/RL.length*100:0}%"></i></div><br>`+al+sl.slice().sort(bySc).map(s=>`<details class="it"><summary>${bg(s.status==='Settled'?'C':s.status==='Needs Clarification'?'U':'M',s.status.toUpperCase())}${s.name} <span class="sm">· ${s.tier}</span></summary><div class="sm" style="margin-top:6px">${s.c.length?'Evidence: '+s.c.map(i=>'“'+esc(i.quote)+'”').join(', '):s.u.length?'Vague wording: '+s.u.map(i=>'“'+esc(i.quote)+'”').join(', '):s.status==='Not Applicable'?'Not relevant to this kind of project.':'The request does not settle this.'}</div></details>`).join('')+'<h2 style="margin-top:16px">Decision dependencies</h2>'+deps();
       }else if(tab==='q'){
         const ans=Object.keys(S.qs).filter(n=>S.qs[n].answer);
-        h+=`<div class="view-head"><div><h2>Questions for the client</h2><p>Most important first. Answers are saved, then applied after you accept them in Approvals.</p></div><div class="row"><button type="button" onclick="cq(0)">Copy all</button><button type="button" onclick="cq(1)">Copy as email</button></div></div>`+
+        const openQs=qs.filter(q=>!(S.qs[q.n]||{}).rm);
+        const qLinkBanner=openQs.length?`<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between"><div><b>Share questions with your client</b><div class="sm">Select questions below to create a no-login link they can answer right away.</div></div><div class="row"><label class="sm">Expires <select id="qDays"><option value="1">1d</option><option value="3">3d</option><option value="7" selected>7d</option><option value="14">14d</option></select></label><button type="button" class="p" onclick="makeLinkFromQuestions()">Create Client Link</button></div></div>${S.linkUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Shareable Client Link (shown once):</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}</div>`:'';
+        h+=`<div class="view-head"><div><h2>Questions for the client</h2><p>Most important first. Share selected questions as a private client link or enter their reply here.</p></div><div class="row"><button type="button" onclick="cq(0)">Copy all</button><button type="button" onclick="cq(1)">Copy as email</button></div></div>`+
+        qLinkBanner+
         (typeof geminiQ==='function'?geminiQ():'')+
-        (qs.length?qs.map(q=>{const s=S.qs[q.n]||{};if(s.rm)return'';return`<div class="it" style="${s.res?'opacity:.55':''}">${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+q.tier)}<span class="sm">${q.slot}</span><div contenteditable style="margin-top:6px" onblur="S.qs[${q.n}]=Object.assign(S.qs[${q.n}]||{},{text:this.innerText})">${esc(qt(q))}</div>${s.answer?`<div class="it sm" style="margin:8px 0">${bg('C','ANSWER RECEIVED')}“${esc(s.answer)}” · ${s.st==='rejected'?'not accepted. Answer again if needed.':'saved. Accept it in Approvals to apply.'} <button type="button" onclick="selectView('rm')">Open Approvals →</button></div>`:''}<div class="row" style="margin-top:8px"><button type="button" onclick="cp1(${q.n})">Copy</button><button type="button" onclick="qa(${q.n},'res')">${s.res?'Unresolve':'Mark resolved'}</button><button type="button" onclick="qa(${q.n},'rm')">Remove</button></div><div class="row" style="margin-top:8px"><input placeholder="Type the client’s answer, then press Enter" aria-label="Client answer" onkeydown="event.keyCode==13&&this.nextSibling.click()"><button type="button" onclick="merge(this.previousSibling.value,${q.n})">${s.answer?'Update answer':'Save answer'}</button></div></div>`;}).join(''):'<div class="card"><p class="sm">No open questions.</p></div>')+(ans.length?'<h3 class="gh">Answered questions (stored)</h3>'+ans.map(n=>{const s=S.qs[n],done=sl[n-1].status==='Settled';return`<div class="it sm">${bg(done?'C':'U',done?'APPLIED':s.st==='rejected'?'NOT ACCEPTED':'WAITING FOR APPROVAL')}<b>${esc(T[n-1])}</b><br>Answer: “${esc(s.answer)}”</div>`;}).join(''):'');
+        (qs.length?qs.map(q=>{const s=S.qs[q.n]||{};if(s.rm)return'';return`<div class="it" style="${s.res?'opacity:.55':''}"><div class="row" style="justify-content:space-between"><div>${bg(q.p===1?'X':q.p===2?'U':'M','P'+q.p+' · '+q.tier)}<span class="sm">${q.slot}</span></div><label class="ck" style="margin:0"><input type="checkbox" class="qlcb" data-n="${q.n}" ${s.res?'':'checked'}><span>Include in link</span></label></div><div contenteditable style="margin-top:6px" onblur="S.qs[${q.n}]=Object.assign(S.qs[${q.n}]||{},{text:this.innerText})">${esc(qt(q))}</div>${s.answer?`<div class="it sm" style="margin:8px 0">${bg('C','ANSWER RECEIVED')}“${esc(s.answer)}” · ${s.st==='rejected'?'not accepted. Answer again if needed.':'saved. Accept it in Approvals to apply.'} <button type="button" onclick="selectView('rm')">Open Approvals →</button></div>`:''}<div class="row" style="margin-top:8px"><button type="button" onclick="shareOneQuestion(${q.n})">Share via Client Link</button><button type="button" onclick="cp1(${q.n})">Copy</button><button type="button" onclick="qa(${q.n},'res')">${s.res?'Unresolve':'Mark resolved'}</button><button type="button" onclick="qa(${q.n},'rm')">Remove</button></div><div class="row" style="margin-top:8px"><input placeholder="Type the client’s answer, then press Enter" aria-label="Client answer" onkeydown="event.keyCode==13&&this.nextSibling.click()"><button type="button" onclick="merge(this.previousSibling.value,${q.n})">${s.answer?'Update answer':'Save answer'}</button></div></div>`;}).join(''):'<div class="card"><p class="sm">No open questions. Your Brief &amp; Summary opens automatically when everything is answered.</p></div>')+(ans.length?'<h3 class="gh">Answered questions (stored)</h3>'+ans.map(n=>{const s=S.qs[n],done=sl[n-1].status==='Settled';return`<div class="it sm">${bg(done?'C':'U',done?'APPLIED':s.st==='rejected'?'NOT ACCEPTED':'WAITING FOR APPROVAL')}<b>${esc(T[n-1])}</b><br>Answer: “${esc(s.answer)}”</div>`;}).join(''):'');
       }else if(tab==='rm'){
         h+=`<div class="view-head"><div><h2>Approvals</h2><p>Review findings, replies, and conflicts before they enter the brief.</p></div></div>`+(typeof approvalsTab==='function'?approvalsTab():'');
       }else if(tab==='sc'){
@@ -648,15 +763,35 @@
     $('#sbOpenBtn').onclick=()=>{$('#shell').classList.remove('left-closed');syncShellChrome();};
     $('#backdrop').onclick=()=>{$('#shell').classList.add('left-closed');UI.rpOpen=false;UI.rpWide=false;syncShellChrome();};
 
-    $('#pdfToggleBtn').onclick=()=>toggleRightPane(UI.rpTab==='hs'?'br':UI.rpTab);
-    $('#histBtn').onclick=()=>toggleRightPane('hs');
-    $('#rpCloseBtn').onclick=()=>{UI.rpOpen=false;UI.rpWide=false;syncShellChrome();};
+    $('#rpCloseBtn').onclick=()=>{UI.rpOpen=false;UI.rpWide=false;UI.userClosedBrief=true;syncShellChrome();};
     $('#rpWideBtn').onclick=()=>{UI.rpWide=!UI.rpWide;syncShellChrome();};
     $('#rpCopyBtn').onclick=()=>S&&copyBrief();
     $('#rpPrintBtn').onclick=()=>{if(!S)return;openRightPane('br');setTimeout(()=>window.print(),60);};
     $('#aiModalClose').onclick=()=>$('#aiModal').hidden=true;
     $('#aiModal').onclick=e=>{if(e.target===$('#aiModal'))$('#aiModal').hidden=true;};
     document.querySelectorAll('.rp-tab').forEach(b=>b.onclick=()=>openRightPane(b.dataset.rp));
+
+    // Plain-English floating hover tooltip so users immediately understand every tab and action
+    (()=>{
+      const tipBox=document.createElement('div');
+      tipBox.id='hoverTip';tipBox.className='hover-tip';tipBox.hidden=true;
+      document.body.appendChild(tipBox);
+      const showTip=el=>{
+        const txt=el&&el.dataset&&el.dataset.tip;
+        if(!txt){tipBox.hidden=true;return;}
+        tipBox.textContent=txt;tipBox.hidden=false;
+        const r=el.getBoundingClientRect(),tw=tipBox.offsetWidth,th=tipBox.offsetHeight;
+        let left=r.right+10,top=r.top+r.height/2-th/2;
+        if(left+tw>window.innerWidth-12)left=Math.max(12,r.left-tw-10);
+        if(r.top<70){left=Math.min(window.innerWidth-tw-12,Math.max(12,r.left));top=r.bottom+8;}
+        top=Math.max(12,Math.min(window.innerHeight-th-12,top));
+        tipBox.style.left=left+'px';tipBox.style.top=top+'px';
+      };
+      document.addEventListener('mouseover',e=>showTip(e.target.closest('[data-tip]')));
+      document.addEventListener('focusin',e=>showTip(e.target.closest('[data-tip]')));
+      document.addEventListener('mouseout',e=>{if(!e.relatedTarget||!e.relatedTarget.closest('[data-tip]'))tipBox.hidden=true;});
+      document.addEventListener('focusout',()=>tipBox.hidden=true);
+    })();
 
     $('#userPill').onclick=e=>{
       e.stopPropagation();
@@ -678,7 +813,6 @@
       $('#go').onclick=()=>analyse();
       $('#ex').onclick=()=>{ta.value=EX[exi++%4];ta.oninput();};
       $('#clr').onclick=()=>{ta.value='';ta.oninput();try{localStorage.removeItem('br_draft')}catch(e){}toast('Draft cleared');};
-      $('#iv0').onclick=()=>{RC=0;S={text:'',items:[],hist:[],pending:[],edits:{},qs:{},msgs:[],tab:'iv',time:new Date().toLocaleString()};ev('Interview started','—','Guided interview','—','Interview','Started by user');render();};
       ta.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')analyse();};
       try{const d=localStorage.getItem('br_draft');if(d){ta.value=d;ta.oninput();}}catch(e){}
     }

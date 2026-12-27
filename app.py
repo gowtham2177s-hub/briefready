@@ -14,6 +14,10 @@ if (ROOT / '.env').exists():
             k, v = line.split('=', 1)
             os.environ.setdefault(k.strip(), v.strip())
 
+# Ensure demo account works out of the box after git pull without overwriting explicit DEMO_PASSWORD='' in tests.
+if 'DEMO_PASSWORD' not in os.environ:
+    os.environ['DEMO_PASSWORD'] = 'demo1234'
+
 import ai, checks
 from store import Store
 
@@ -164,25 +168,32 @@ def create_app(db=None):
         sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=? ORDER BY id', pid)}
         items = store.items(pid, 'accepted', 'pending')
         accepted = [i for i in items if i['status'] == 'accepted']
+        hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
+                 'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
+                for n, h in enumerate(store.all('SELECT * FROM history WHERE project_id=? ORDER BY id', pid), 1)]
         def shape(i):
             a = sources.get(i['answer_id'], {})
+            rid = f'R{i["id"]}'
             if i['kind'] == 'contradiction':
                 clash = []
             else:
                 clash = [o for o in accepted if o['id'] != i['id'] and checks.conflicts(i, o)]
                 if i['status'] == 'pending' and not clash:
                     clash = [o for o in items if o['id'] != i['id'] and o['status'] == 'pending' and checks.conflicts(i, o)]
-            return {'id': i['id'], 'rid': f'R{i["id"]}', 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'], 'label': i['label'],
+            needs_exact_date = (i['slot'] == 14 and i['kind'] == 'requirement'
+                                and checks.is_relative_timeline((i['label'] or '') + ' ' + (i['quote'] or '')))
+            item_hist = [h for h in hist if h['rid'] == rid]
+            return {'id': i['id'], 'rid': rid, 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'],
+                    'label': checks.clean_repeated(i['label']),
                     'original': i['original'], 'quote': i['quote'], 'flags': i['flags'], 'question': i['question'],
                     'src': i['source'], 'engine': i['engine'], 'st': a.get('text', ''), 'asked': a.get('question') or '',
                     'cls': 'C' if i['kind'] == 'requirement' else 'U',
-                    'note': i['note'], 'clash': [{'id': o['id'], 'label': o['label'], 'status': o['status']} for o in clash]}
+                    'note': i['note'], 'needs_exact_date': needs_exact_date,
+                    'why': checks.WHY_IMPORTANT.get(i['slot'], ''), 'history': item_hist,
+                    'clash': [{'id': o['id'], 'label': o['label'], 'status': o['status']} for o in clash]}
         messages = [{'label': SOURCES[a['kind']] + (': ' + a['question'] if a['question'] else ''), 'text': a['text'],
                      't': time.strftime('%d %b %H:%M UTC', time.gmtime(a['created']))}
                     for a in sources.values() if a['kind'] != 'message']
-        hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
-                 'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
-                for n, h in enumerate(store.all('SELECT * FROM history WHERE project_id=? ORDER BY id', pid), 1)]
         links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
                   'count': len(json.loads(l['questions']))}
                  for l in store.all('SELECT * FROM client_links WHERE project_id=? ORDER BY id DESC', pid)]
@@ -212,9 +223,10 @@ def create_app(db=None):
     @app.get('/api/me')
     def me():
         session.setdefault('csrf', secrets.token_urlsafe(32))
-        user = store.one('SELECT username FROM users WHERE id=?', session.get('uid'))
+        user = store.one('SELECT username, first_name, last_name, age, dob, address, email FROM users WHERE id=?', session.get('uid'))
         demo = os.getenv('DEMO_PASSWORD')
-        return jsonify(user=user and user['username'], csrf=session['csrf'], gemini=ai.configured(),
+        profile = {k: user[k] for k in ('username', 'first_name', 'last_name', 'age', 'dob', 'address', 'email')} if user else None
+        return jsonify(user=user and user['username'], profile=profile, csrf=session['csrf'], gemini=ai.configured(),
                        demo={'username': DEMO, 'password': demo} if demo else None)
 
     def start_session(uid):
@@ -235,9 +247,45 @@ def create_app(db=None):
             abort(400, 'Username: 3-64 characters, no spaces. Letters, numbers and . _ - @ + are allowed.')
         if not isinstance(pw, str) or not 8 <= len(pw) <= 128:
             abort(400, 'Password must be 8 to 128 characters.')
+        first_name = checks.clean(d.get('first_name'), 80)
+        last_name = checks.clean(d.get('last_name'), 80)
+        address = checks.clean(d.get('address'), 300)
+        email = str(d.get('email', '')).strip().lower()[:120]
+        dob = str(d.get('dob', '')).strip()[:20]
+        raw_age = d.get('age')
+        age = None
+        if raw_age not in (None, ''):
+            try:
+                age = int(raw_age)
+            except (TypeError, ValueError):
+                abort(400, 'Age must be a valid number.')
+        if d.get('require_profile') is True:
+            if not first_name or not last_name:
+                abort(400, 'First name and last name are required.')
+            if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+                abort(400, 'Please enter a valid email address.')
+            try:
+                born = datetime.date.fromisoformat(dob)
+            except ValueError:
+                abort(400, 'Please enter a valid date of birth (YYYY-MM-DD).')
+            today = datetime.date.today()
+            if born > today or born.year < 1900:
+                abort(400, 'Please enter a valid date of birth.')
+            if age is None:
+                age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+            if not 1 <= age <= 120:
+                abort(400, 'Please enter a valid age between 1 and 120.')
+            if not address:
+                abort(400, 'Address is required.')
+        elif email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+            abort(400, 'Please enter a valid email address.')
         if store.one('SELECT 1 FROM users WHERE username=?', name):
             abort(409, 'That username is taken.')
-        uid = store.insert('users', username=name, password=generate_password_hash(pw), created=time.time())
+        if email and store.one('SELECT 1 FROM users WHERE LOWER(email)=? OR username=?', email, email):
+            abort(409, 'That email is already registered.')
+        uid = store.insert('users', username=name, password=generate_password_hash(pw), created=time.time(),
+                           first_name=first_name or None, last_name=last_name or None,
+                           age=age, dob=dob or None, address=address or None, email=email or None)
         limit(f'reg:{ip}', 5, 3600)
         return start_session(uid)
 
@@ -248,7 +296,7 @@ def create_app(db=None):
         # Many judges may share the demo account, so its limit is looser.
         limit(f'login:{request.remote_addr}:{name}', 30 if name == DEMO else 5, 300)
         limit(f'login-ip:{request.remote_addr}', 60, 300)
-        user = store.one('SELECT * FROM users WHERE username=?', name)
+        user = store.one('SELECT * FROM users WHERE username=? OR (email IS NOT NULL AND email!="" AND LOWER(email)=?)', name, name)
         if not user or not check_password_hash(user['password'], pw):
             abort(401, 'Wrong username or password.')
         return start_session(user['id'])
@@ -416,13 +464,14 @@ def create_app(db=None):
             abort(404, 'Item not found.')
         rid = f'R{iid}'
         if action == 'edit':
-            label = text_of(d, 'label')[:400]
-            if item['status'] != 'pending':
-                abort(400, 'Only pending items can be edited.')
+            raw_label = text_of(d, 'label')[:400]
             prefix = checks.SLOT_NAMES[item['slot']] + ': '
-            label = label if re.match(r'^[^:]{1,40}: ', label) else prefix + label
-            store.run('UPDATE queue_items SET label=?,original=COALESCE(original,label) WHERE id=?', label, iid)
-            store.log(pid, 'Proposal edited', item['label'], label, rid, item['source'], 'Edited by user')
+            label = raw_label if re.match(r'^[^:]{1,40}: ', raw_label) else prefix + raw_label
+            label = checks.clean_repeated(label)
+            new_key = checks.key_for(item['slot'], checks.value_of(label))
+            store.run('UPDATE queue_items SET label=?,key=?,original=COALESCE(original,label) WHERE id=?', label, new_key, iid)
+            evt = 'Requirement edited' if item['status'] == 'accepted' else 'Proposal edited'
+            store.log(pid, evt, item['label'], label, rid, item['source'], 'Edited by user')
         elif action == 'reject':
             store.run("UPDATE queue_items SET status='rejected',decided=? WHERE id=?", time.time(), iid)
             store.log(pid, 'Change rejected', '—', item['label'], rid, item['source'], 'Rejected by user')
@@ -662,6 +711,31 @@ def create_app(db=None):
             return jsonify(ai.question(context))
         except ai.Unavailable:
             abort(503, 'Gemini unavailable. The built-in interview questions still work; you can retry.')
+
+    @app.post('/api/projects/<int:pid>/questions-batch')
+    @owned
+    def questions_batch(p):
+        pid = p['id']
+        items = store.items(pid, 'accepted', 'pending')
+        accepted = [i for i in items if i['status'] == 'accepted']
+        asked = [a['question'] for a in store.all("SELECT question FROM answers WHERE project_id=? AND question!=''", pid)]
+        answered = [a['text'] for a in store.all("SELECT text FROM answers WHERE project_id=? AND kind!='message'", pid)]
+        msg = message_of(pid)
+        context = {
+            'project': p['name'],
+            'message': msg,
+            'approved': [i['label'] for i in accepted],
+            'already_answered': asked + answered,
+        }
+        raw_qs, gemini_ok = [], False
+        if ai.configured():
+            try:
+                ai_limit()
+                raw_qs = ai.questions_batch(context)
+                gemini_ok = True
+            except (ai.Unavailable, HTTPException):
+                raw_qs, gemini_ok = [], False
+        return jsonify(checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=5))
 
     # ---------- client links ----------
     def digest(token):

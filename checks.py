@@ -69,8 +69,27 @@ def conflicts(a, b):
     return x != y and x not in y and y not in x
 
 def finding(kind, slot, key, label, quote='', flags=(), question=''):
+    label = clean_repeated(label)
     return {'kind': kind, 'slot': slot, 'key': key, 'label': label, 'quote': quote,
             'flags': list(flags), 'question': question}
+
+def clean_repeated(label):
+    """Collapse consecutive duplicate words and redundant trailing slot phrases."""
+    s = clean(label, 400)
+    if not s:
+        return s
+    m = re.match(r'^([^:]{1,40}:\s*)(.+)$', s)
+    prefix, val = (m.group(1), m.group(2)) if m else ('', s)
+    # Collapse consecutive duplicated words such as "blue and and white" or "website website"
+    val = re.sub(r'\b([a-z0-9]+)(?:\s+\1\b)+', r'\1', val, flags=re.I)
+    p_low = prefix.lower()
+    if 'colour scheme' in p_low or 'color scheme' in p_low or 'design' in p_low:
+        val = re.sub(r'\s+(?:colou?r\s+scheme|design\s+preferences?)$', '', val, flags=re.I).strip()
+    elif 'budget' in p_low:
+        val = re.sub(r'\s+budget$', '', val, flags=re.I).strip()
+    elif 'timeline' in p_low or 'deadline' in p_low:
+        val = re.sub(r'\s+(?:timeline|deadline)$', '', val, flags=re.I).strip()
+    return (prefix + (val or (m.group(2) if m else s))).strip()
 
 def from_gemini(data, source_text):
     """Validate Gemini's JSON. Returns (findings, number dropped for failing a check)."""
@@ -446,3 +465,180 @@ def task_pack(name, accepted, disputed_slots):
             'status': 'disputed' if i['slot'] in disputed_slots else 'ready',
         })
     return tasks
+
+WHY_IMPORTANT = {
+    0: 'Defines what you are building so screens and architecture fit the right format.',
+    1: 'Clarifies the main purpose of the project so design and features focus on real goals.',
+    2: 'Helps shape the layout, tone, and usability for the people who will actually use it.',
+    3: 'Lists the exact pages and screens needed so nothing important is missed.',
+    4: 'Identifies interactive tools like forms, search, or booking, which drive most build time.',
+    5: 'Locks in visual style and colours early so design matches expectations without rework.',
+    6: 'Clarifies logo and brand assets so the finished build stays visually consistent.',
+    7: 'Sets who writes the text and copy so launch is not delayed waiting for content.',
+    8: 'Clarifies who supplies photos, videos, and graphics so media is ready on time.',
+    9: 'Defines what guests, users, or admins can see and do inside the system.',
+    10: 'Sign-in and account security add significant build effort and affect private features.',
+    11: 'Identifies third-party tools like payments or maps that need API setup or accounts.',
+    12: 'Captures hosting, device, or tech rules before development choices are locked in.',
+    13: 'Helps match scope and engineering choices to a realistic budget.',
+    14: 'Confirms an exact calendar target date instead of vague timing so milestones stay realistic.',
+    15: 'Makes clear who handles testing, domain setup, hosting, and final approvals.',
+}
+
+PRIORITY_SLOTS = {
+    0: 'P1', 1: 'P1', 3: 'P1', 4: 'P1', 13: 'P1', 14: 'P1',
+    5: 'P2', 7: 'P2', 8: 'P2', 9: 'P2', 10: 'P2', 11: 'P2', 15: 'P2',
+    2: 'P3', 6: 'P3', 12: 'P3',
+}
+
+RULE_QUESTIONS = {
+    0: 'What type of product do you want to build (website, web app, mobile app, or landing page)?',
+    1: 'What is the main objective of this project, and what should visitors do after viewing it?',
+    2: 'Who is the target audience or main group of users for this project?',
+    3: 'Which specific pages or sections must be included?',
+    4: 'Which core features do you need in the first version?',
+    5: 'Do you have a design style, colour scheme, or example sites you like?',
+    6: 'Do you already have a logo or brand guidelines to follow?',
+    7: 'Who will provide the written text and page copy?',
+    8: 'Who will supply the photos, images, and project media?',
+    9: 'Who will log in or manage content (guests, members, or admins)?',
+    10: 'Does this project need user accounts or login, or should it stay public with no login?',
+    11: 'Does this project need external integrations like payments, maps, or email tools?',
+    12: 'Are there any hosting, browser, or technology requirements?',
+    13: 'What is your budget range for this project?',
+    14: 'What is the exact target launch date (YYYY-MM-DD)?',
+    15: 'Who is responsible for domain, hosting, and final content approvals?',
+}
+
+_RELATIVE_TIME_RE = re.compile(
+    r'\b(next week|this week|next month|this month|tomorrow|tonight|end of (?:the )?(?:week|month)|'
+    r'soon|asap|quickly|fast|urgently|urgent|in a week|in \d+(?:-\d+)? (?:days?|weeks?|months?)|'
+    r'within \d+(?:-\d+)? (?:days?|weeks?|months?)|(?:a )?few (?:days?|weeks?|months?))\b', re.I
+)
+_EXACT_DATE_RE = re.compile(
+    r'(\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{2,4}\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|'
+    r'\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|'
+    r'\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?:,?\s+\d{4})?\b)',
+    re.I
+)
+
+def is_relative_timeline(text):
+    """True when a timeline expresses relative urgency/duration without an exact calendar date."""
+    s = clean(text, 400)
+    return bool(s) and bool(_RELATIVE_TIME_RE.search(s)) and not bool(_EXACT_DATE_RE.search(s))
+
+_SPECIFIC_ASSUMPTIONS = [
+    'ecommerce', 'e-commerce', 'shopify', 'woocommerce', 'wordpress', 'stripe', 'paypal', 'razorpay',
+    'checkout', 'shopping cart', 'payment gateway', 'payments', 'blog', 'newsletter', 'google maps',
+    'mobile app', 'ios', 'android', 'oauth', 'google login', 'discord login', 'crm', 'cms',
+    'multilingual', 'seo audit', 'analytics dashboard', 'inventory', 'booking calendar',
+]
+
+def _assumes_unconfirmed(question_text, allowed_context):
+    q_low = norm(question_text)
+    ctx_low = norm(allowed_context)
+    # Reject specific unconfirmed tools/features not present in client context
+    for term in _SPECIFIC_ASSUMPTIONS:
+        if re.search(r'(?<!\w)' + re.escape(term) + r'(?!\w)', q_low) and term not in ctx_low:
+            return True
+    # Reject currency numbers invented by AI when not present in client context
+    for amt in re.findall(r'[$₹€£]\s*\d+', question_text):
+        digits = re.sub(r'\D', '', amt)
+        if digits and digits not in ctx_low:
+            return True
+    return False
+
+def _tokens(text):
+    stop = {'what', 'which', 'would', 'could', 'should', 'your', 'this', 'that', 'with', 'have', 'will',
+            'from', 'they', 'there', 'project', 'like', 'want', 'need', 'does', 'into', 'for', 'the', 'and'}
+    return {w for w in re.findall(r'[a-z0-9]+', norm(text)) if len(w) > 2 and w not in stop}
+
+def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True, max_q=5):
+    """Enforce the 6 smart question rules: context, missing-only, dedupe, no assumptions, P1-P3, rule fallback."""
+    accepted = [i for i in items if i.get('status') == 'accepted']
+    rel_deadline = any(
+        i.get('slot') == 14 and i.get('kind') == 'requirement' and is_relative_timeline(i.get('label', '') + ' ' + i.get('quote', ''))
+        for i in accepted
+    )
+    unclear_slots = {i['slot'] for i in items if i.get('kind') in ('unclear', 'contradiction')}
+    settled_slots = {
+        i['slot'] for i in accepted
+        if i.get('kind') == 'requirement' and not (i['slot'] == 14 and rel_deadline) and i['slot'] not in unclear_slots
+    }
+    allowed_context = ' '.join(
+        [message or ''] + [f"{i.get('label', '')} {i.get('quote', '')}" for i in items]
+    )
+    answered_tokens = [_tokens(a) for a in already_answered if a]
+
+    def already_done(q_text, slot):
+        qt = _tokens(q_text)
+        if not qt:
+            return True
+        for at in answered_tokens:
+            if len(qt & at) >= max(2, min(len(qt), len(at)) * 0.6):
+                return True
+        return False
+
+    out = []
+    seen_slots = set()
+    seen_tokens = []
+
+    def add_q(q_text, slot, why, mode_label):
+        q_clean = clean(q_text, 280)
+        if not q_clean or not (0 <= slot <= 15):
+            return False
+        if slot in settled_slots:
+            return False
+        if slot in seen_slots:
+            return False
+        qt = _tokens(q_clean)
+        if any(len(qt & st) >= max(2, int(len(qt) * 0.6)) for st in seen_tokens):
+            return False
+        if already_done(q_clean, slot):
+            return False
+        prio = PRIORITY_SLOTS.get(slot, 'P3')
+        if slot == 14 and rel_deadline:
+            prio = 'P1'
+        out.append({
+            'question': q_clean,
+            'slot': slot,
+            'category': SLOT_NAMES[slot],
+            'priority': prio,
+            'why': clean(why, 240) or WHY_IMPORTANT.get(slot, ''),
+            'source_mode': mode_label,
+        })
+        seen_slots.add(slot)
+        seen_tokens.append(qt)
+        return True
+
+    if gemini_ok and isinstance(raw_qs, list):
+        for rq in raw_qs[:10]:
+            if not isinstance(rq, dict):
+                continue
+            cat = rq.get('category')
+            slot = rq.get('slot') if type(rq.get('slot')) is int else (CATEGORIES.index(cat) if cat in CATEGORIES else -1)
+            q_txt = rq.get('question', '')
+            if not (0 <= slot <= 15) or _assumes_unconfirmed(q_txt, allowed_context):
+                continue
+            add_q(q_txt, slot, rq.get('why', ''), 'Gemini AI')
+
+    # Rule Mode fallback: cover any missing high/medium-priority slots (or all if Gemini failed/empty)
+    ordered_slots = [1, 3, 4, 14, 13, 0, 5, 7, 8, 9, 10, 11, 15, 2, 6, 12]
+    for slot in ordered_slots:
+        if len(out) >= max_q:
+            break
+        if slot in settled_slots or slot in seen_slots:
+            continue
+        q_txt = RULE_QUESTIONS[slot]
+        if slot == 14 and rel_deadline:
+            rel_item = next((i for i in accepted if i.get('slot') == 14 and is_relative_timeline(i.get('label', ''))), None)
+            quoted = rel_item.get('quote') or rel_item.get('label', '') if rel_item else 'relative timing'
+            q_txt = f'What is the exact target launch date (YYYY-MM-DD) instead of “{clean(quoted, 50)}”?'
+        add_q(q_txt, slot, WHY_IMPORTANT.get(slot, ''), 'Rule Mode')
+
+    prio_rank = {'P1': 0, 'P2': 1, 'P3': 2}
+    out.sort(key=lambda x: (prio_rank.get(x['priority'], 2), x['slot']))
+    has_gemini = any(x['source_mode'] == 'Gemini AI' for x in out)
+    has_rules = any(x['source_mode'] == 'Rule Mode' for x in out)
+    engine = 'hybrid' if (has_gemini and has_rules) else ('gemini' if has_gemini else 'rules')
+    return {'questions': out[:max_q], 'mode': engine}

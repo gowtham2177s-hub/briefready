@@ -596,20 +596,56 @@ select.top-select option { background: var(--bg-card); color: var(--text-primary
 
 /* Auth Screen (ChatGPT-style clean centered card) */
 .auth-wrap {
-  max-width: 400px;
-  margin: 48px auto;
-  padding: 28px 24px;
+  max-width: 440px;
+  margin: 40px auto;
+  padding: 26px 24px;
   border-radius: 18px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-md);
 }
+.auth-wrap.wide { max-width: 520px; }
 .auth-wrap h1 {
   font-size: 24px;
   margin: 0 0 6px;
   letter-spacing: -0.02em;
 }
 .auth-wrap input { margin-bottom: 10px; }
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  margin: 14px 0;
+}
+.auth-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.auth-tab.on {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+.auth-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.auth-field { display: flex; flex-direction: column; gap: 4px; }
+.auth-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
 .demo-card {
   padding: 14px;
   border-radius: 12px;
@@ -1093,6 +1129,69 @@ label.ck input { width: auto; margin-top: 4px; flex: none; }
 @media (max-width: 560px) {
   .steps { grid-template-columns: 1fr; }
   .sum-grid { grid-template-columns: 1fr; }
+  .auth-grid { grid-template-columns: 1fr; }
+}
+
+/* Hover Tooltip (simple plain-English explanations on tabs & buttons) */
+.hover-tip {
+  position: fixed;
+  z-index: 90;
+  max-width: 260px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 12.5px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+/* Expandable Requirement Cards & Privacy Footer */
+details.req-card > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+details.req-card > summary::-webkit-details-marker { display: none; }
+details.req-card > summary::before {
+  content: '▸';
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-right: 2px;
+  transition: transform .15s ease;
+}
+details.req-card[open] > summary::before { transform: rotate(90deg); }
+.req-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.req-hist {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+details.priv-details {
+  padding-top: 8px;
+  padding-bottom: 10px;
+}
+details.priv-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+details.priv-details p { margin: 8px 0 0; }
+.sq-card {
+  border-color: var(--border-strong);
 }
 
 @media print {

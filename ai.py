@@ -61,6 +61,9 @@ SANITY = ('Inspect DATA (approved software requirements). Report ONLY genuine cr
           'Return JSON {"alerts":[{"severity":"high|medium","title":"","why":"","action":"","ids":[1]}]}. If none, return {"alerts":[]}.')
 READINGS = ('DATA shows an unclear client statement. Provide 2 to 3 concrete Possible Readings so a non-technical client can choose what they meant. '
             'Return JSON {"readings":[{"title":"","meaning":"","hours_hint":""}]}.')
+QUESTIONS_BATCH = ('Generate 4 project-specific clarification questions ONLY for missing or unclear slots in DATA. '
+                   'Never repeat answered items and never assume unmentioned tools, payments, login, or budgets. '
+                   'Return JSON {"questions":[{"question":"","why":"","category":"' + '|'.join(checks.CATEGORIES) + '"}]}.')
 
 def extract(text):
     return ask(EXTRACT, text, lambda d: checks.from_gemini(d, text))
@@ -130,3 +133,22 @@ def readings(item, project_text):
             raise ValueError('no readings')
         return out
     return ask(READINGS, data, check)
+
+def questions_batch(context):
+    """Ask Gemini for a prioritized list of missing-requirement questions."""
+    def check(d):
+        if not isinstance(d, dict) or not isinstance(d.get('questions'), list):
+            raise ValueError('bad questions list')
+        out = []
+        for q in d['questions'][:8]:
+            if not isinstance(q, dict):
+                continue
+            txt = checks.clean(q.get('question'), 280)
+            why = checks.clean(q.get('why'), 240)
+            cat = q.get('category')
+            if txt and cat in checks.CATEGORIES:
+                out.append({'question': txt, 'why': why, 'category': cat})
+        if not out:
+            raise ValueError('empty questions list')
+        return out
+    return ask(QUESTIONS_BATCH, context, check)

@@ -31,6 +31,10 @@ class Store:
             for column in ('owner_id INT', 'name TEXT', 'ai_cache TEXT'):
                 if column.split()[0] not in have:
                     con.execute('ALTER TABLE projects ADD COLUMN ' + column)
+            u_have = {r[1] for r in con.execute('PRAGMA table_info(users)')}
+            for column in ('first_name TEXT', 'last_name TEXT', 'age INT', 'dob TEXT', 'address TEXT', 'email TEXT'):
+                if column.split()[0] not in u_have:
+                    con.execute('ALTER TABLE users ADD COLUMN ' + column)
             for table, column in (('queue_items', 'decided_by TEXT'), ('queue_items', 'ref TEXT'), ('queue_items', 'note TEXT')):
                 if column.split()[0] not in {r[1] for r in con.execute(f'PRAGMA table_info({table})')}:
                     con.execute(f'ALTER TABLE {table} ADD COLUMN {column}')

@@ -1,6 +1,6 @@
 // The server is the source of truth. This file loads its state into the existing views.
 (()=>{
-let csrf='',me=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false,micRec=null,micChunks=[];
+let csrf='',me=null,meProfile=null,pid=null,ver=0,saved='',timer=null,chain=Promise.resolve(),working=false,allProjects=[],hasGemini=false,micRec=null,micChunks=[];
 const api=async(url,method='GET',data)=>{
   const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data&&JSON.stringify(data)});
   const j=await r.json().catch(()=>({error:'The server did not answer. Your text is still here; try again.'}));
@@ -31,11 +31,13 @@ const asItem=i=>({...i,id:i.key+'@'+i.id,qid:i.id,ai:i.engine==='gemini',ver:[{v
   intent:['Suggestion','Possibility','Question','Preference'].find(f=>i.flags.includes(f))||'Explicit'});
 function load(p,tab){
   const keep=S&&pid===p.id?S:{};
+  if(pid!==p.id){UI.rpOpen=false;UI.userClosedBrief=false;}
   pid=p.id;ver=p.version;
   const st=p.state||{},acc=p.accepted.map(asItem);
   S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,
     alerts:keep.deepAlerts||p.alerts||[],change_requests:p.change_requests||[],
     trail:keep.trail,tasks:keep.tasks,signUrl:keep.signUrl,crUrl:keep.crUrl,readings:keep.readings||{},scopeCheck:keep.scopeCheck,
+    smartQs:keep.smartQs||null,smartQsSig:keep.smartQsSig||'',smartQsLoading:false,
     edits:keep.edits||st.edits||{},qs:keep.qs||st.qs||{},iv:keep.iv||st.iv,ticks:keep.ticks||st.ticks||{},
     est:keep.est!==undefined?keep.est:st.est,
     prompt:keep.prompt!==undefined?keep.prompt:st.prompt,promptNote:keep.promptNote,note:keep.note,linkUrl:keep.linkUrl,suggested:keep.suggested,
@@ -80,10 +82,62 @@ briefDefs=function(){
 window.evidence=i=>i.flags.includes('Selection')?'Client’s selection (not their own words): '+esc(i.quote):i.src==='Interview Answer'?'Interview answer (not a client quote): “'+esc(i.quote)+'”':
   (i.src==='Client Link Answer'?'Client’s link answer: ':'Client wrote: ')+'“'+esc(i.quote)+'” '+(verify(i)?'· ✓ found in saved source':'· ✗ not found');
 
-window.alertsCard=()=>{
-  const al=(S&&S.alerts)||[];
-  if(!al.length)return'';
-  return`<div class="card" style="border-color:var(--err-bd)"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Feasibility &amp; Logic Alerts (${al.length})</h2></div>${al.map(a=>`<div class="it sm" style="margin-bottom:8px">${bg(a.severity==='high'?'X':'U',a.severity.toUpperCase())}${bg('M',esc(a.engine||'rules'))}<b>${esc(a.title)}</b><div style="margin-top:4px">${esc(a.why)}</div>${a.action?`<div style="margin-top:4px"><i>→ ${esc(a.action)}</i></div>`:''}</div>`).join('')}</div>`;
+window.alertsCard=(extraAlerts=[])=>{
+  const merged=[],seen=new Set();
+  [...((S&&S.alerts)||[]),...(extraAlerts||[])].forEach(a=>{
+    const sig=(a.title||'').toLowerCase()+'|'+(a.why||'').toLowerCase();
+    if(!seen.has(sig)){seen.add(sig);merged.push(a);}
+  });
+  if(!merged.length)return'';
+  return`<div class="card" style="border-color:var(--err-bd)"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Conflicts &amp; Logic Warnings (${merged.length})</h2></div>${merged.map(a=>`<div class="it sm" style="margin-bottom:8px">${bg(a.severity==='high'?'X':'U',a.severity.toUpperCase())}${bg('M',esc(a.engine||'rules'))}<b>${esc(a.title)}</b><div style="margin-top:4px">${esc(a.why)}</div>${a.action?`<div style="margin-top:4px"><i>→ ${esc(a.action)}</i></div>`:''}</div>`).join('')}</div>`;
+};
+window.smartQuestionsCard=()=>{
+  if(!S||!pid)return'';
+  const sig=S.items.map(i=>i.id+':'+i.label).join('|')+'|'+S.pending.length;
+  if(!S.smartQsLoading&&S.smartQsSig!==sig){
+    S.smartQsSig=sig;
+    S.smartQsLoading=true;
+    setTimeout(()=>loadSmartQuestions(false),20);
+  }
+  const sq=S.smartQs;
+  if(!sq)return`<div class="card sq-card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Smart Questions for Missing Info</h2><div class="sm">Loading context-aware questions…</div></div><button type="button" onclick="loadSmartQuestions(true)">Refresh</button></div></div>`;
+  const qs=sq.questions||[];
+  const badge=sq.mode==='gemini'?bg('C','GEMINI AI'):sq.mode==='hybrid'?bg('C','GEMINI + RULES'):bg('U','RULE MODE');
+  return`<div class="card sq-card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <div><h2 style="margin:0">Smart Questions for Missing Info ${badge}</h2><div class="sm">Generated from project context, checked for gaps, duplicates, and unconfirmed assumptions.</div></div>
+      <div class="row"><button type="button" onclick="loadSmartQuestions(true)">Refresh questions</button>${qs.length?`<button type="button" class="p" onclick="shareSmartQuestionsLink()">Share all via Client Link</button>`:''}</div>
+    </div>
+    ${S.linkUrl?`<div class="it" style="margin-bottom:10px;border-color:var(--ok-bd)"><b>Shareable Client Link (shown once):</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
+    ${qs.length?qs.map((q,idx)=>`<details class="it req-card" ${idx<2?'open':''}><summary>${bg(q.priority==='P1'?'X':q.priority==='P2'?'U':'M',q.priority)}<b>${esc(q.question)}</b><span class="b M sp">${esc(q.source_mode||'Rule Mode')} · ${esc(q.category)}</span></summary><div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(q.why)}</div><div class="row" style="margin-top:8px"><input placeholder="Type client’s answer here…" aria-label="Answer question"><button type="button" onclick="merge(this.previousSibling.value,${q.slot})">Save answer</button><button type="button" onclick="shareSmartQuestion(${idx})">Share link</button></div></div></details>`).join(''):'<p class="sm" style="margin:0">All high-priority requirements are answered.</p>'}
+  </div>`;
+};
+window.shareSmartQuestion=idx=>{
+  const q=S&&S.smartQs&&S.smartQs.questions&&S.smartQs.questions[idx];
+  if(q)shareOneQuestion(q.slot,q.question);
+};
+window.loadSmartQuestions=force=>{
+  const run=async()=>{
+    if(!pid||!S)return;
+    const r=await fetch('/api/projects/'+pid+'/questions-batch',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'}).then(res=>res.ok?res.json():null).catch(()=>null);
+    if(S){S.smartQsLoading=false;if(r){S.smartQs=r;render();}}
+  };
+  if(force)return busy('Generating project questions…',run);
+  return run();
+};
+window.saveReqEdit=iid=>{
+  const el=$('#reqEdInput');if(!el||!el.value.trim())return toast('Enter updated requirement text');
+  busy('Saving edit…',async()=>{
+    const r=await api('/api/projects/'+pid+'/items/'+iid,'POST',{action:'edit',label:el.value.trim()});
+    S.reqEditing=0;load(r.project,'req');toast('Requirement updated (original quote preserved)');
+  });
+};
+window.saveExactDate=iid=>{
+  const el=$('#exactDate_'+iid);if(!el||!el.value)return toast('Choose a calendar date first');
+  busy('Saving exact date…',async()=>{
+    const r=await api('/api/projects/'+pid+'/items/'+iid,'POST',{action:'edit',label:'Deadline and Timeline: by '+el.value});
+    load(r.project,'req');toast('Exact launch date saved');
+  });
 };
 window.runSanity=()=>busy('Checking cross-requirement logic…',async()=>{
   await flush();
@@ -102,7 +156,7 @@ window.analyseLinkItem=iid=>busy('Analysing client answer with Gemini…',async(
 
 window.approvalsTab=()=>{
   const card=c=>{const r=c.r;const rdBox=S.readings&&S.readings[c.id]?`<div class="card" style="margin:8px 0 0;padding:10px"><div class="sm" style="font-weight:700;margin-bottom:6px">Possible Readings (${esc(S.readings[c.id].engine||'rules')})</div>${S.readings[c.id].items.map(x=>`<div class="it sm" style="margin-bottom:6px"><b>${esc(x.title)}</b> ${x.hours_hint?`<span class="b M">${esc(x.hours_hint)}</span>`:''}<br>${esc(x.meaning)}</div>`).join('')}</div>`:'';
-    return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(r.src))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
+    return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(srcLabel(r.src)))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
     <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm">Original: ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${r.asked?`<div class="sm">Question: ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
     ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:8px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
     `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button>${c.r.cls==='U'?`<button onclick="loadReadings(${c.id})">Possible Readings</button>`:''}${r.src==='Client Link Answer'&&hasGemini?`<button onclick="analyseLinkItem(${c.id})">Analyse with Gemini</button>`:''}</div>`}${rdBox}</div>`};
@@ -225,6 +279,24 @@ window.makeLink=()=>{
   const days=Number($('#days').value);
   busy('Creating link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project)});
 };
+window.makeLinkFromQuestions=()=>{
+  const boxes=[...document.querySelectorAll('.qlcb:checked')];
+  const chosen=boxes.map(x=>{const q=qlist().find(qq=>qq.n==x.dataset.n);return q?{slot:q.n,text:qt(q)}:null;}).filter(Boolean);
+  if(!chosen.length)return toast('Tick at least one question first');
+  const days=Number(($('#qDays')||{value:7}).value)||7;
+  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project,'q');toast('Shareable Client Link ready');});
+};
+window.shareOneQuestion=(slot,customText)=>{
+  const q=qlist().find(qq=>qq.n===slot);
+  const text=customText||(q?qt(q):T[slot-1]||'Please clarify this detail.');
+  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:[{slot,text}],days:7});S.linkUrl=location.origin+r.path;load(r.project,S?S.tab:'q');toast('Client Link ready to share');});
+};
+window.shareSmartQuestionsLink=()=>{
+  const qs=(S&&S.smartQs&&S.smartQs.questions)||[];
+  if(!qs.length)return toast('No smart questions available yet');
+  const chosen=qs.slice(0,10).map(q=>({slot:q.slot,text:q.question}));
+  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days:7});S.linkUrl=location.origin+r.path;load(r.project,'req');toast('Client Link created for smart questions');});
+};
 window.revoke=id=>{if(confirm('Revoke this link? The client can no longer use it.'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/links/'+id,'DELETE');S.linkUrl='';load(r.project)})};
 
 const linkQs=()=>{
@@ -339,7 +411,7 @@ function blank(){
 async function list(){
   const {projects}=await api('/api/projects');
   allProjects=projects;
-  $('#plist').innerHTML='<option value="">'+(projects.length?'New / unsaved request':'No projects yet')+'</option>'+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#plist').innerHTML='<option value="">'+(projects.length?'New chat':'No projects yet')+'</option>'+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('#plist').value=pid||'';
   renderProjectList();
   return projects;
@@ -391,22 +463,19 @@ $('#preset').onclick=()=>{
   $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
   if(confirm('Reset the shared demo to its sample project?'))busy('Resetting…',async()=>{clearTimeout(timer);await api('/api/demo/reset','POST',{});blank();await enter()});
 };
-$('#iv0').onclick=()=>busy('Starting…',async()=>{
-  await flush();await create('Guided interview');
-  S.iv={ans:{},order:[],fu:{}};S.tab='iv';render();
-  if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
-});
 
 // ---------- session & ChatGPT-style bottom-left profile ----------
 function updateProfileUI(){
-  const av=$('#userAvatar'),nm=$('#userName'),sub=$('#userSub'),head=$('#userPopHead'),out=$('#outMenuBtn');
+  const av=$('#userAvatar'),nm=$('#userName'),sub=$('#userSub'),head=$('#userPopHead'),out=$('#outMenuBtn'),sw=$('#switchAcctBtn');
   if(me){
-    const initials=me.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()||'U';
+    const fullName=meProfile&&meProfile.first_name?(meProfile.first_name+' '+(meProfile.last_name||'')).trim():me;
+    const initials=fullName.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()||'U';
     av.textContent=initials;
-    nm.textContent=me;
-    sub.textContent=me==='demo'?'Shared demo account':'Signed in';
-    head.textContent='Signed in as '+me;
+    nm.textContent=fullName;
+    sub.textContent=me==='demo'?'Shared demo account':(meProfile&&meProfile.email?meProfile.email:'Signed in');
+    head.textContent='Signed in as '+fullName;
     out.hidden=false;
+    if(sw)sw.hidden=false;
     $('#who').textContent=me;
   }else{
     av.textContent='?';
@@ -414,6 +483,7 @@ function updateProfileUI(){
     sub.textContent='Sign in to save projects';
     head.textContent='Not signed in';
     out.hidden=true;
+    if(sw)sw.hidden=false;
     $('#who').textContent='';
   }
 }
@@ -474,7 +544,8 @@ if($('#micBtn'))$('#micBtn').onclick=async()=>{
 
 function show(signedIn){
   $('#auth').hidden=signedIn;
-  $('#topSignInBtn').hidden=signedIn;
+  $('#topSignInBtn').hidden=signedIn&&me!=='demo';
+  $('#topSignInBtn').textContent=(signedIn&&me==='demo')?'Login / Switch':'Sign in';
   ['#sbPrimary','#sbProjectsWrap','#pbar','#try','#how'].forEach(x=>$(x).hidden=!signedIn);
   if(!signedIn){
     $('#wsx').hidden=true;$('#wsx').innerHTML='';
@@ -486,7 +557,7 @@ function show(signedIn){
 }
 
 async function showAuth(){
-  me=null;clearTimeout(timer);S=null;pid=null;allProjects=[];
+  me=null;meProfile=null;clearTimeout(timer);S=null;pid=null;allProjects=[];
   $('#wsx').innerHTML='';
   const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);show(false);
   $('#demobox').hidden=!m.demo;
@@ -494,27 +565,77 @@ async function showAuth(){
 }
 
 async function enter(){
-  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);if(!m.user)return showAuth();me=m.user;show(true);
+  const m=await api('/api/me');csrf=m.csrf;hasGemini=Boolean(m.gemini);if(!m.user)return showAuth();me=m.user;meProfile=m.profile||null;show(true);
   $('#preset').hidden=me!=='demo';
   const p=await list();
   if(p.length){load(await api('/api/projects/'+p[0].id),'req');}
   else blank();
 }
 
+function setAuthMode(mode){
+  const reg=mode==='register';
+  $('#authTabIn').classList.toggle('on',!reg);
+  $('#authTabReg').classList.toggle('on',reg);
+  $('#authTabIn').setAttribute('aria-selected',String(!reg));
+  $('#authTabReg').setAttribute('aria-selected',String(reg));
+  $('#auth').classList.toggle('wide',reg);
+  $('#authHeading').textContent=reg?'Create your BriefReady account':'Sign in to BriefReady';
+  $('#authf').hidden=reg;
+  $('#regf').hidden=!reg;
+  $('#autherr').textContent='';
+}
+$('#authTabIn').onclick=()=>setAuthMode('signin');
+$('#authTabReg').onclick=()=>setAuthMode('register');
+$('#regDob').onchange=e=>{
+  if(!e.target.value)return;
+  const b=new Date(e.target.value+'T00:00:00'),now=new Date();
+  if(!Number.isNaN(b.getTime())){
+    let age=now.getFullYear()-b.getFullYear();
+    const m=now.getMonth()-b.getMonth();
+    if(m<0||(m===0&&now.getDate()<b.getDate()))age--;
+    if(age>=1&&age<=120)$('#regAge').value=age;
+  }
+};
+
 $('#outMenuBtn').onclick=()=>busy('Signing out…',async()=>{
   $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
   await flush();await api('/api/logout','POST',{});
   Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
-  $('#req').value='';await showAuth();
+  $('#req').value='';setAuthMode('signin');await showAuth();
 });
-$('#topSignInBtn').onclick=()=>$('#user').focus();
+$('#switchAcctBtn').onclick=()=>busy('Opening login…',async()=>{
+  $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
+  await flush();if(me)await api('/api/logout','POST',{});
+  Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
+  $('#req').value='';setAuthMode('signin');await showAuth();
+});
+$('#topSignInBtn').onclick=()=>me==='demo'?busy('Opening login…',async()=>{
+  await flush();await api('/api/logout','POST',{});
+  Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
+  $('#req').value='';setAuthMode('signin');await showAuth();
+}):(setAuthMode('signin'),$('#user').focus());
 
-async function signIn(url,username,password){
+async function signIn(url,payload){
   $('#autherr').textContent='';
-  try{const r=await api(url,'POST',{username,password});csrf=r.csrf;$('#pass').value='';await enter()}catch(e){$('#autherr').textContent=e.message}
+  try{const r=await api(url,'POST',payload);csrf=r.csrf;$('#pass').value='';$('#regPass').value='';$('#regPass2').value='';await enter()}catch(e){$('#autherr').textContent=e.message}
 }
-$('#authf').onsubmit=e=>{e.preventDefault();signIn('/api/login',$('#user').value,$('#pass').value)};
-$('#reg').onclick=()=>signIn('/api/register',$('#user').value,$('#pass').value);
-$('#demobtn').onclick=async()=>{const m=await api('/api/me');csrf=m.csrf;signIn('/api/login',m.demo.username,m.demo.password)};
+$('#authf').onsubmit=e=>{e.preventDefault();signIn('/api/login',{username:$('#user').value,password:$('#pass').value})};
+$('#regf').onsubmit=e=>{
+  e.preventDefault();
+  const pw=$('#regPass').value,pw2=$('#regPass2').value;
+  if(pw!==pw2){$('#autherr').textContent='Passwords do not match.';return;}
+  signIn('/api/register',{
+    require_profile:true,
+    first_name:$('#regFirst').value.trim(),
+    last_name:$('#regLast').value.trim(),
+    dob:$('#regDob').value,
+    age:$('#regAge').value,
+    email:$('#regEmail').value.trim(),
+    address:$('#regAddr').value.trim(),
+    username:$('#regUser').value.trim(),
+    password:pw,
+  });
+};
+$('#demobtn').onclick=async()=>{const m=await api('/api/me');csrf=m.csrf;signIn('/api/login',{username:m.demo.username,password:m.demo.password})};
 enter().catch(()=>{$('#auth').hidden=false;$('#autherr').textContent='Cannot reach the server.'});
 })();
