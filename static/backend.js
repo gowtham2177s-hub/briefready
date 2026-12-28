@@ -53,6 +53,7 @@ function load(p,tab){
         x.kind==='missing'?'Needed for the brief but not found. Accepting records it as an open question.':
         x.kind==='unclear'?'Vague wording. Accepting records it as unclear, not as a requirement.':'Waiting for your approval.'};});
   $('#req').value=p.text||localStorage.getItem('br_draft')||'';$('#cnt').textContent=$('#req').value.length+' / 5000';
+  if($('#plist'))$('#plist').value=pid?String(pid):'';
   renderProjectList();
   if(hasWork()){
     render();
@@ -491,6 +492,11 @@ async function send(data,tab){
   S.aiError=r.ai_error||null;
   S.lastAiRetry=r.ai_error?data:null;
   S.note=[r.note,r.cached?'Unchanged text: saved AI result reused.':'',r.dropped?r.dropped+' finding(s) discarded because their evidence did not check out.':''].filter(Boolean).join(' · ');
+  if(data.kind==='message'){
+    UI.rpTab='msg';
+    UI.rpOpen=true;
+    UI.userClosedBrief=false;
+  }
   render();toast(r.added?r.added+' item(s) await your approval':'Saved. No new findings.');
 }
 window.retryLastGemini=()=>{
@@ -579,7 +585,7 @@ function blank(){
 async function list(){
   const {projects}=await api('/api/projects');
   allProjects=projects;
-  $('#plist').innerHTML='<option value="">'+(projects.length?'New chat':'No projects yet')+'</option>'+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#plist').innerHTML='<option value="">'+(projects.length?'Select project':'No projects yet')+'</option>'+projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('#plist').value=pid||'';
   renderProjectList();
   return projects;
@@ -634,7 +640,7 @@ $('#preset').onclick=()=>{
 
 // ---------- session & ChatGPT-style bottom-left profile ----------
 function updateProfileUI(){
-  const av=$('#userAvatar'),nm=$('#userName'),sub=$('#userSub'),head=$('#userPopHead'),out=$('#outMenuBtn'),sw=$('#switchAcctBtn');
+  const av=$('#userAvatar'),nm=$('#userName'),sub=$('#userSub'),head=$('#userPopHead'),out=$('#outMenuBtn');
   if(me){
     const fullName=meProfile&&meProfile.first_name?(meProfile.first_name+' '+(meProfile.last_name||'')).trim():me;
     const initials=fullName.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()||'U';
@@ -643,7 +649,6 @@ function updateProfileUI(){
     sub.textContent=me==='demo'?'Shared demo account':(meProfile&&meProfile.email?meProfile.email:'Signed in');
     head.textContent='Signed in as '+fullName;
     out.hidden=false;
-    if(sw)sw.hidden=false;
     $('#who').textContent=me;
   }else{
     av.textContent='?';
@@ -651,7 +656,6 @@ function updateProfileUI(){
     sub.textContent='Sign in to save projects';
     head.textContent='Not signed in';
     out.hidden=true;
-    if(sw)sw.hidden=false;
     $('#who').textContent='';
   }
 }
@@ -740,8 +744,6 @@ if($('#micBtn'))$('#micBtn').onclick=async()=>{
 
 function show(signedIn){
   $('#auth').hidden=signedIn;
-  $('#topSignInBtn').hidden=signedIn&&me!=='demo';
-  $('#topSignInBtn').textContent=(signedIn&&me==='demo')?'Login / Switch':'Sign in';
   ['#sbPrimary','#sbProjectsWrap','#pbar','#try','#how'].forEach(x=>$(x).hidden=!signedIn);
   if(!signedIn){
     $('#wsx').hidden=true;$('#wsx').innerHTML='';
@@ -799,17 +801,6 @@ $('#outMenuBtn').onclick=()=>busy('Signing out…',async()=>{
   Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
   $('#req').value='';setAuthMode('signin');await showAuth();
 });
-$('#switchAcctBtn').onclick=()=>busy('Opening login…',async()=>{
-  $('#userPop').hidden=true;$('#userPill').setAttribute('aria-expanded','false');
-  await flush();if(me)await api('/api/logout','POST',{});
-  Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
-  $('#req').value='';setAuthMode('signin');await showAuth();
-});
-$('#topSignInBtn').onclick=()=>me==='demo'?busy('Opening login…',async()=>{
-  await flush();await api('/api/logout','POST',{});
-  Object.keys(localStorage).filter(k=>k.startsWith('br_')&&k!=='br_theme').forEach(k=>localStorage.removeItem(k));
-  $('#req').value='';setAuthMode('signin');await showAuth();
-}):(setAuthMode('signin'),$('#user').focus());
 
 async function signIn(url,payload){
   $('#autherr').textContent='';

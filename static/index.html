@@ -63,10 +63,6 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
             <span>Reset demo data</span>
           </button>
-          <button type="button" id="switchAcctBtn" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-            <span>Switch account / Login</span>
-          </button>
           <button type="button" class="danger" id="outMenuBtn" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>Log out</span>
@@ -111,11 +107,9 @@
           <button class="icon-btn" id="themeBtn" type="button" data-tip="Switch between dark and light display colours." title="Toggle Dark / Light mode" aria-label="Toggle Dark / Light mode">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           </button>
-          <button class="pill-btn" id="histBtn" type="button" hidden data-tip="View the full log of every message, reply, edit, and approval." title="See every message, edit, and approval in this project.">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-            <span>History</span>
+          <button class="icon-btn" id="rpToggleBtn" type="button" hidden data-tip="Open or close the right panel (Message, Brief, Summary, Readiness)." title="Open / close right panel" aria-label="Toggle right panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M15 3v18"/></svg>
           </button>
-          <button class="pill-btn p" id="topSignInBtn" type="button" hidden>Sign in</button>
         </div>
       </header>
 
@@ -232,11 +226,10 @@
     <aside class="right-pane" id="rightPane" aria-label="Brief and summary panel">
       <div class="rp-top">
         <div class="rp-tabs" id="rpTabs" role="tablist">
+          <button type="button" class="rp-tab" data-rp="msg" data-tip="Read original client message with highlighted evidence, client answers, developer notes, and missing items.">Message</button>
           <button type="button" class="rp-tab" data-rp="br" data-tip="View and edit the full formatted Project Brief PDF.">Brief</button>
           <button type="button" class="rp-tab" data-rp="sum" data-tip="See quick totals of confirmed, unclear, missing, and risky items.">Summary</button>
-          <button type="button" class="rp-tab" data-rp="msg" data-tip="Read all original client messages and replies with highlighted proof.">Messages</button>
-          <button type="button" class="rp-tab" data-rp="rd" data-tip="Check whether all critical details are complete before building.">Readiness</button>
-          <button type="button" class="rp-tab" data-rp="hs" data-tip="Track every change, approval, and reply recorded in this project.">History</button>
+          <button type="button" class="rp-tab" data-rp="rd" data-tip="Check readiness blockers, run Deep Sanity Check, or view project history.">Readiness</button>
         </div>
         <div class="rp-tools">
           <button class="icon-btn" id="rpCopyBtn" type="button" title="Copy brief" aria-label="Copy brief">
@@ -296,7 +289,7 @@
     const BASE=[0,9,5,9,9,4,2,4,2,6,6,6,5,7,8,5],DEP=[[4,[1,3],'Features depend on the project goal and pages'],[13,[3,4],'A budget cannot be set until scope is known'],[14,[3,4],'The timeline depends on approved scope'],[12,[4],'Technology depends on the required functionality'],[10,[9],'Authentication depends on user roles'],[11,[4],'Integrations depend on the features']],IMP={3:[7,5,14,13],4:[3,7,14,13,11],9:[10,4,14,13],10:[9,4,14],11:[13,14,12],12:[4,14],13:[14],14:[13,15]};
     const EX=['Build a modern website for my company and complete it quickly.','Create a three-page portfolio website with Home, About and Contact pages. Use a blue and white colour scheme.','Create a website, but do not add login functionality.','Create an e-commerce website with product listings and online payment.'];
     let S=null,exi=0,RC=0;
-    let UI={rpOpen:false,rpTab:'br',rpWide:false};
+    let UI={rpOpen:false,rpTab:'msg',rpWide:false};
 
     function intent(s){const x=s.trim();if(/^(?:can|could|would|will) you\b/i.test(x))return'Explicit';if(/\?\s*$/.test(x))return'Question';if(/\b(?:i think|maybe|perhaps|might be|could be useful|how about|suggest|consider)\b/i.test(x))return'Suggestion';if(/\b(?:might|may|possibly|could)\b/i.test(x))return'Possibility';if(/\b(?:prefer|ideally|nice to have|i like|would be nice)\b/i.test(x))return'Preference';return'Explicit';}
     function extract(t,src){const out=[],seen=new Set();
@@ -328,7 +321,8 @@
     function briefDefs(){const tbc='To be confirmed',sl=slots(),C=i=>i.cls==='C',it=f=>S.items.filter(f),L=a=>a.length?a.map(fmt).join('\n'):tbc,sc=i=>i.slot?sl[i.slot-1].sc:10,srt=a=>a.slice().sort((x,y)=>sc(y)-sc(x));
     const inc=it(i=>i.key.startsWith('feat:')&&!i.flags.includes('Excluded')&&C(i)),exc=it(i=>i.key.startsWith('feat:')&&i.flags.includes('Excluded')),del=it(i=>C(i)&&i.slot===3),ty=it(i=>i.key==='type'),ob=it(i=>i.key==='objective'&&C(i)),op=sl.filter(s=>rel(sl).includes(s)&&s.status!=='Settled').sort(bySc),as=it(i=>i.cls==='U'&&i.intent&&i.intent!=='Explicit'),opt=(t,a)=>a.length?[[t,L(a)]]:[];
     const extraAuth=it(i=>(i.slot===9||i.slot===10)&&C(i)&&!i.key.startsWith('feat:')&&!i.flags.includes('Excluded'));
-    const estLines=(S.est&&S.est.includeInBrief)?estSummaryLines():[];
+    const estT=estTotals();
+    const estLines=(S.est&&S.est.includeInBrief&&(estT.baseHrs>0||estT.totalCost>0))?estSummaryLines():[];
     return[['Project Overview',ty.length?ty.map(i=>cap(i.label.replace(/^[^:]+: /,''))).join(', '):tbc],['Project Objective',L(ob)],['Scope and Deliverables',L(del)],['Confirmed Features',L(inc)+(exc.length?'\nExcluded:\n'+L(exc):'')],['Timeline',L(it(i=>i.key==='deadline'&&C(i)))],['Budget',L(it(i=>i.key==='budget'&&C(i)))],
     ...opt('Technical Requirements',srt(it(i=>(i.slot===12||i.slot===11)&&C(i)))),...opt('User Roles & Authentication',extraAuth),...opt('Branding & Identity',it(i=>i.slot===6&&C(i))),...opt('Content & Copy',it(i=>i.slot===7&&C(i))),...opt('Media & Assets',it(i=>i.slot===8&&C(i))),...opt('Responsibilities',it(i=>i.key==='resp')),...opt('Design Requirements',it(i=>i.slot===5&&C(i))),...opt('Target Audience',it(i=>i.slot===2&&C(i))),
     ...(estLines.length?[['Effort Estimate & Milestones (proposed)',estLines.join('\n')]]:[]),
@@ -339,9 +333,62 @@
     function deps(){const sl=slots(),o=DEP.map(([n,d,why])=>{const s=sl[n-1];if(s.status==='Settled'||s.status==='Not Applicable')return'';const b=d.filter(x=>!['Settled','Not Applicable'].includes(sl[x-1].status));return b.length?`<div class="it sm"><b>${SL[n-1]}</b> is blocked by ${b.map(x=>SL[x-1]).join(', ')}.<br>${why}.</div>`:'';}).join('');return o||'<p class="sm">No blocked decisions.</p>';}
     const impact=c=>{const a=(IMP[c.r.slot]||[]).map(n=>SL[n-1]);return a.length?`<div class="sm"><b>Affected decisions:</b> ${a.join(', ')}. Timeline and budget may need review. No cost or date estimates are made.</div>`:'';};
     function ev(type,prev,next,rid,src,status){S.hist.push({id:'E'+(S.hist.length+1),type,prev,next,rid,src,status,t:new Date().toLocaleString()});}
-    function readiness(){const c=cov(),g=gate();return`<div class="card"><h2>Build-Ready Gate: <span class="${g.status==='Ready to Build'?'C':g.status==='Almost Ready'?'U':'X'}">${g.status}</span></h2>${g.b.length?'<b>Blockers</b>'+g.b.map(x=>`<div class="sm X">✗ ${esc(x)}</div>`).join(''):'<div class="sm C">No critical blockers.</div>'}${g.w.length?'<br><b>Still to confirm</b>'+g.w.map(x=>`<div class="sm">• ${esc(x)}</div>`).join(''):''}</div><div class="card"><h2>Information coverage: ${c.pct}%</h2><div class="bar"><i style="width:${c.pct}%"></i></div><p class="sm">Relevant decisions: ${c.rel} · Completed: ${c.done} · Unclear: ${c.unc} · Missing: ${c.mis} · Awaiting approval: ${c.aw}</p><p class="sm">Weights: settled 1.0, awaiting approval 0.5, unclear 0.25, missing 0. Coverage = ${c.sum} ÷ ${c.rel} × 100. Optional decisions that are still missing are not counted. Readiness also needs zero critical blockers.</p></div>`;}
+    function readiness(){const c=cov(),g=gate();const san=typeof alertsCard==='function'?alertsCard():'';return`<div class="card"><h2>Build-Ready Gate: <span class="${g.status==='Ready to Build'?'C':g.status==='Almost Ready'?'U':'X'}">${g.status}</span></h2>${g.b.length?'<b>Blockers</b>'+g.b.map(x=>`<div class="sm X">✗ ${esc(x)}</div>`).join(''):'<div class="sm C">No critical blockers.</div>'}${g.w.length?'<br><b>Still to confirm</b>'+g.w.map(x=>`<div class="sm">• ${esc(x)}</div>`).join(''):''}<div class="row" style="margin-top:10px"><button type="button" class="p" onclick="runSanity()">Deep Sanity Check</button><button type="button" onclick="openRightPane('hs')">History</button></div></div>${san}<div class="card"><h2>Information coverage: ${c.pct}%</h2><div class="bar"><i style="width:${c.pct}%"></i></div><p class="sm">Relevant decisions: ${c.rel} · Completed: ${c.done} · Unclear: ${c.unc} · Missing: ${c.mis} · Awaiting approval: ${c.aw}</p><p class="sm">Weights: settled 1.0, awaiting approval 0.5, unclear 0.25, missing 0. Coverage = ${c.sum} ÷ ${c.rel} × 100. Optional decisions that are still missing are not counted. Readiness also needs zero critical blockers.</p></div>`;}
     const tip=(n,cls,lab,list)=>`<details class="sum-stat"><summary><div class="st ${cls}">${n}</div><div class="sm">${lab}</div></summary>${list.length?'<ul>'+list.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<div class="sm" style="margin-top:6px">None yet</div>'}</details>`;
     const msg=(h,t,f)=>`<div class="msg-block"><b class="sm">${esc(h)}</b><div style="white-space:pre-wrap;margin:4px 0">${hl(t)}</div><div class="sm">${f}</div></div>`;
+    let _msgEv=[];
+    window.inspectMsgEv=idx=>{
+      const ev=_msgEv[idx],box=document.getElementById('msgEvDetail');
+      if(!ev||!box)return;
+      box.hidden=false;
+      box.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:4px"><b>${esc(ev.label)}</b><span class="b ${esc(ev.bcls)}">${esc(ev.statusText)}</span></div>`
+        +`<div><b>Quote:</b> “${esc(ev.quote)}”</div>`
+        +`<div class="sm" style="margin-top:4px"><b>Contributor:</b> ${esc(ev.contributor||'Client')} · <b>Captured:</b> ${esc(ev.created_at||'—')}</div>`
+        +`<div class="sm"><b>Approver:</b> ${esc(ev.approver||'Waiting for approval')}${ev.decided_at?' · '+esc(ev.decided_at):''}</div>`;
+    };
+    function renderOrigHighlighted(raw){
+      _msgEv=[];
+      if(!raw)return'<p class="sm" style="margin:0">(No original client message recorded.)</p>';
+      const all=[...(S.items||[]),...((S.pending||[]).map(p=>p.r))];
+      const orig=all.filter(i=>i&&i.quote&&(i.origin_type==='client_message'||i.src==='Client Message'||i.src==='request'||i.st===raw));
+      const spans=[];
+      orig.forEach(i=>{
+        const idx=raw.toLowerCase().indexOf(String(i.quote).toLowerCase());
+        if(idx<0)return;
+        const end=idx+String(i.quote).length;
+        if(spans.some(sp=>idx<sp.end&&end>sp.start))return;
+        let ucls='u-green',bcls='st-green',statusText='Approved client-message evidence';
+        if(i.kind!=='requirement'||(i.clash&&i.clash.length)||i.cls==='U'){
+          ucls='u-red';bcls='st-red';statusText=(i.clash&&i.clash.length||i.kind==='contradiction')?'Conflicting requirement':'Unclear wording';
+        }else if(i.status==='pending'){
+          ucls='u-orange';bcls='st-orange';statusText='Waiting for approval';
+        }
+        spans.push({start:idx,end,ucls,bcls,statusText,label:i.label||'',quote:raw.slice(idx,end),contributor:i.contributor||'Client',created_at:i.created_at||'',approver:i.approver||'',decided_at:i.decided_at||''});
+      });
+      spans.sort((a,b)=>a.start-b.start);
+      let out='',cur=0;
+      spans.forEach(sp=>{
+        if(sp.start<cur)return;
+        out+=esc(raw.slice(cur,sp.start));
+        const evIdx=_msgEv.push(sp)-1;
+        out+=`<button type="button" class="ev-span ${sp.ucls}" onclick="inspectMsgEv(${evIdx})">${esc(raw.slice(sp.start,sp.end))}</button>`;
+        cur=sp.end;
+      });
+      out+=esc(raw.slice(cur));
+      return out;
+    }
+    function buildMsgTabHtml(){
+      const sl=slots(),miss=rel(sl).filter(s=>s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length)).sort(bySc);
+      const msgs=(S.msgs||[]).filter(Boolean);
+      const clientAns=msgs.filter(m=>m.entry_role!=='developer_entry'&&m.kind!=='interview');
+      const devNotes=msgs.filter(m=>m.entry_role==='developer_entry'||m.kind==='interview');
+      const legend=`<div class="msg-legend"><span><u class="u-green">Green</u> Approved</span><span><u class="u-orange">Orange dashed</u> Waiting</span><span><u class="u-red">Red wavy</u> Unclear / conflict</span></div>`;
+      const origBox=`<div class="card"><h2>Original Client Message</h2><p class="sm">Exact client text (click any underlined phrase for evidence details). Never runs supplied scripts.</p>${legend}<div style="white-space:pre-wrap;margin-top:10px;line-height:1.65">${renderOrigHighlighted(S.text||'')}</div><div id="msgEvDetail" class="ev-detail-box" hidden></div></div>`;
+      const blueBox=`<div class="card"><h2>Client Answers</h2><p class="sm">Recorded from replies and links — kept separate from the original message.</p>${clientAns.length?clientAns.slice().reverse().map(m=>`<div class="it msg-blue"><div class="row" style="justify-content:space-between"><span class="b st-blue">CLIENT ANSWER</span><span class="sm">${esc(m.t||'')}</span></div>${m.question?`<div class="sm" style="margin-top:4px"><b>Question:</b> ${esc(m.question)}</div>`:''}<div style="white-space:pre-wrap;margin-top:4px">${esc(m.text||'')}</div><div class="sm" style="margin-top:4px">By ${esc(m.contributor||'Client')} · Not an original-message quote</div></div>`).join(''):'<p class="sm" style="margin:0">No client answers recorded yet.</p>'}</div>`;
+      const purpleBox=`<div class="card"><h2>Developer Entries</h2><p class="sm">Notes and interview entries recorded by the developer — never shown as client quotes.</p>${devNotes.length?devNotes.slice().reverse().map(m=>`<div class="it msg-purple"><div class="row" style="justify-content:space-between"><span class="b st-purple">DEVELOPER ENTRY</span><span class="sm">${esc(m.t||'')}</span></div>${m.question?`<div class="sm" style="margin-top:4px"><b>Question:</b> ${esc(m.question)}</div>`:''}<div style="white-space:pre-wrap;margin-top:4px">${esc(m.text||'')}</div><div class="sm" style="margin-top:4px">By ${esc(m.contributor||'Developer')} · Developer entry</div></div>`).join(''):'<p class="sm" style="margin:0">No developer entries recorded yet.</p>'}</div>`;
+      const notMentioned=`<div class="card"><h2>Not mentioned</h2>${miss.length?miss.map(s=>`<div class="it sm"><b>${esc(s.name)}</b> (${esc(s.tier)}) — Not mentioned yet</div>`).join(''):'<p class="sm" style="margin:0">All key topics have been covered.</p>'}</div>`;
+      return origBox+blueBox+purpleBox+notMentioned;
+    }
     const STOP=/^(a|an|the|my|our|your|new|to|for|and|with|of|in|on|build|create|make|develop|design|need|want|please|modern|simple|clean|professional|attractive|beautiful|nice|quick|quickly|fast|complete|good|great|full|basic|small|big|large|one|two|three|four|five|six|ten|any|some|that|this|is|be|it|also|just|like|have|add|using|use|web|mobile)$/i;
     const CATN={0:'Project',1:'Objective',2:'Audience',3:'Pages',4:'Features',5:'Design',6:'Branding',7:'Content',8:'Media',9:'User roles',10:'Login / accounts',11:'Integrations',12:'Platform',13:'Budget',14:'Deadline',15:'Responsibilities'};
     function keyPts(){const sl=slots(),g={};S.items.filter(i=>i.cls==='C'&&verify(i)&&!i.flags.includes('Excluded')).forEach(i=>{let v=i.label.replace(/^[^:]+: /,'').replace(/[.,;:]+$/,'');if(i.key==='pagecount')v=v.replace(/[- ]?pages?$/i,'')+' pages';if(i.slot<2)v=cap(v);if(i.slot===0&&!/\b(website|web site|app|application|system)\b/i.test(v)&&/web ?site/i.test(S.text))v+=' website';if(i.flags.includes('Conditional'))v+=' (conditional)';(g[i.slot]=g[i.slot]||[]).push(v);});
@@ -412,26 +459,15 @@
     return h;}
 
     function defaultEstRows(){
-      const rows=[{name:'Project setup, UI layout & QA',hrs:8,note:'Base setup'}];
-      const pages=S.items.filter(i=>i.cls==='C'&&i.slot===3&&!i.flags.includes('Excluded'));
-      if(pages.length){
-        const cnt=pages.find(i=>i.key==='pagecount');
-        const n=cnt?(parseInt(cnt.label.replace(/\D+/g,''),10)||pages.length):pages.length;
-        rows.push({name:'Pages & responsive screens ('+Math.max(1,n)+')',hrs:Math.max(1,n)*4,note:'Slot 3'});
-      }
-      S.items.filter(i=>i.cls==='C'&&!i.flags.includes('Excluded')&&(i.slot===4||i.slot===9||i.slot===10||i.slot===11)).forEach(i=>{
-        const lbl=cap(i.label.replace(/^[^:]+: /,''));
-        const h=i.slot===11?10:i.slot===10?8:i.slot===9?8:6;
-        rows.push({name:lbl,hrs:h,note:'Approved scope'});
-      });
-      return rows;
+      return [];
     }
     function ensureEst(){
       if(!S.est||typeof S.est!=='object'){
-        S.est={currency:'$',rate:40,buffer:15,preparedBy:'',clientName:'',includeInBrief:true,rows:defaultEstRows(),milestones:[{name:'Kickoff & architecture',pct:40},{name:'Core build & review',pct:30},{name:'Final QA & launch',pct:30}]};
+        S.est={currency:'₹',rate:0,buffer:0,preparedBy:'',clientName:'',includeInBrief:true,rows:[],milestones:[{name:'Kickoff & architecture',pct:40},{name:'Core build & review',pct:30},{name:'Final QA & launch',pct:30}]};
       }
       const e=S.est;
-      if(!Array.isArray(e.rows))e.rows=defaultEstRows();
+      if(!e.currency)e.currency='₹';
+      if(!Array.isArray(e.rows))e.rows=[];
       if(!Array.isArray(e.milestones)||!e.milestones.length)e.milestones=[{name:'Kickoff & architecture',pct:40},{name:'Core build & review',pct:30},{name:'Final QA & launch',pct:30}];
       return e;
     }
@@ -445,7 +481,7 @@
     }
     function estSummaryLines(){
       const {e,baseHrs,bufHrs,totalHrs,totalCost}=estTotals();
-      const cur=e.currency||'$';
+      const cur=e.currency||'₹';
       const lines=e.rows.map(r=>`• ${r.name}: ${Number(r.hrs)||0} hrs (${cur}${Math.round((Number(r.hrs)||0)*(Number(e.rate)||0)).toLocaleString()})`);
       lines.push(`• Buffer (${e.buffer||0}%): ${bufHrs} hrs`);
       lines.push(`• Total Estimate: ${totalHrs} hrs · ${cur}${totalCost.toLocaleString()}`);
@@ -453,19 +489,24 @@
       e.milestones.forEach(m=>lines.push(`  - ${m.name} (${m.pct}%): ${cur}${Math.round(totalCost*(Number(m.pct)||0)/100).toLocaleString()}`));
       return lines;
     }
-    window.estSyncScope=()=>{const e=ensureEst();e.rows=defaultEstRows();render();toast('Estimate synced from confirmed scope');};
+    window.estSyncScope=()=>{
+      const e=ensureEst();
+      const rows=S.items.filter(i=>i.cls==='C'&&!i.flags.includes('Excluded')&&[3,4,9,10,11].includes(i.slot)).map(i=>({name:cap(i.label.replace(/^[^:]+: /,'')),hrs:0,note:'Enter hours'}));
+      e.rows=rows;render();toast(rows.length?'Loaded scope items at 0 hrs — enter your hours below':'No approved scope items to load yet');
+    };
     window.estSet=(k,v)=>{ensureEst()[k]=v;if(k==='includeInBrief'||k==='preparedBy'||k==='clientName'){if(UI.rpOpen&&UI.rpTab==='br')renderRightPane();}if(k==='currency'||k==='rate'||k==='buffer'||k==='includeInBrief')render();};
     window.estRow=(idx,k,v)=>{const e=ensureEst();if(!e.rows[idx])return;e.rows[idx][k]=k==='hrs'?Number(v)||0:v;render();};
-    window.estAddRow=()=>{ensureEst().rows.push({name:'Custom task',hrs:4,note:'Custom'});render();};
+    window.estAddRow=()=>{ensureEst().rows.push({name:'Custom task',hrs:0,note:'Custom'});render();};
     window.estDelRow=idx=>{ensureEst().rows.splice(idx,1);render();};
     window.estMs=(idx,k,v)=>{const e=ensureEst();if(!e.milestones[idx])return;e.milestones[idx][k]=k==='pct'?Number(v)||0:v;render();};
     function estTab(){
       const {e,baseHrs,bufHrs,totalHrs,totalCost,rate,buf}=estTotals();
-      const cur=e.currency||'$';
-      return`<div class="view-head"><div><h2>Estimate &amp; Quote</h2><p>Developer-editable effort, pricing, and payment milestones (never assumed automatically).</p></div><div class="row"><button type="button" onclick="estSyncScope()">Sync from confirmed scope</button><button class="p" type="button" onclick="openRightPane('br')">Preview in Brief (PDF)</button></div></div>
+      const cur=e.currency||'₹',hasNums=baseHrs>0&&rate>0;
+      return`<div class="view-head"><div><h2>Estimate &amp; Quote</h2><p>Hours and prices are never invented. Enter your own figures below to calculate a quote.</p></div><div class="row"><button type="button" onclick="estSyncScope()">Load scope items (0 hrs)</button><button class="p" type="button" onclick="openRightPane('br')">Preview in Brief (PDF)</button></div></div>
+      ${!hasNums?`<div class="it sm" style="margin-bottom:12px">No hours or pricing figures entered yet. Add line items, hours, and hourly rate in ${esc(cur)} below.</div>`:''}
       <div class="est-grid">
-        <div class="est-kpi"><span class="sm">Total effort</span><strong>${totalHrs} hrs</strong><span class="sm">${baseHrs} base + ${bufHrs} buffer</span></div>
-        <div class="est-kpi"><span class="sm">Estimated quote</span><strong>${esc(cur)}${totalCost.toLocaleString()}</strong><span class="sm">at ${esc(cur)}${rate}/hr</span></div>
+        <div class="est-kpi"><span class="sm">Total effort</span><strong>${hasNums||baseHrs>0?totalHrs+' hrs':'—'}</strong><span class="sm">${baseHrs>0?`${baseHrs} base + ${bufHrs} buffer`:'Enter line item hours'}</span></div>
+        <div class="est-kpi"><span class="sm">Estimated quote</span><strong>${hasNums?esc(cur)+totalCost.toLocaleString():'—'}</strong><span class="sm">${rate>0?`at ${esc(cur)}${rate}/hr`:'Enter hourly rate'}</span></div>
         <div class="est-kpi"><span class="sm">Milestones</span><strong>${e.milestones.length} stages</strong><span class="sm">${e.milestones.reduce((s,m)=>s+(Number(m.pct)||0),0)}% total split</span></div>
       </div>
       <div class="card"><h2>Branding &amp; PDF export options</h2>
@@ -474,31 +515,33 @@
           <input placeholder="Client / Company name" aria-label="Client name" value="${esc(e.clientName||'')}" oninput="estSet('clientName',this.value)">
         </div>
         <div class="row" style="margin-bottom:10px">
-          <label class="sm">Currency <select aria-label="Currency" onchange="estSet('currency',this.value)">${['$','₹','€','£'].map(c=>`<option value="${c}" ${cur===c?'selected':''}>${c}</option>`).join('')}</select></label>
+          <label class="sm">Currency <select aria-label="Currency" onchange="estSet('currency',this.value)">${['₹','$','€','£'].map(c=>`<option value="${c}" ${cur===c?'selected':''}>${c}</option>`).join('')}</select></label>
           <label class="sm">Hourly rate <input type="number" min="0" style="width:96px" value="${rate}" onchange="estSet('rate',Number(this.value)||0)"></label>
           <label class="sm">Buffer % <input type="number" min="0" max="100" style="width:84px" value="${buf}" onchange="estSet('buffer',Number(this.value)||0)"></label>
         </div>
-        <label class="ck"><input type="checkbox" ${e.includeInBrief?'checked':''} onchange="estSet('includeInBrief',this.checked)"><span>Include Estimate &amp; Milestones inside the Project Brief (PDF)</span></label>
+        <label class="ck"><input type="checkbox" ${e.includeInBrief?'checked':''} onchange="estSet('includeInBrief',this.checked)"><span>Include Estimate &amp; Milestones inside the Project Brief (PDF) once entered</span></label>
       </div>
       <div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Scope line items</h2><button class="sp" type="button" onclick="estAddRow()">+ Add line item</button></div>
-        ${e.rows.map((r,i)=>`<div class="est-row"><input aria-label="Task name" value="${esc(r.name)}" onchange="estRow(${i},'name',this.value)"><input type="number" min="0" step="0.5" aria-label="Hours" value="${Number(r.hrs)||0}" onchange="estRow(${i},'hrs',this.value)"><div class="sm" style="text-align:right;font-weight:600">${esc(cur)}${Math.round((Number(r.hrs)||0)*rate).toLocaleString()}</div><button type="button" class="icon-btn" title="Remove row" onclick="estDelRow(${i})">✕</button></div>`).join('')||'<p class="sm">No line items yet.</p>'}
+        ${e.rows.map((r,i)=>`<div class="est-row"><input aria-label="Task name" value="${esc(r.name)}" onchange="estRow(${i},'name',this.value)"><input type="number" min="0" step="0.5" aria-label="Hours" value="${Number(r.hrs)||0}" onchange="estRow(${i},'hrs',this.value)"><div class="sm" style="text-align:right;font-weight:600">${rate>0?esc(cur)+Math.round((Number(r.hrs)||0)*rate).toLocaleString():'—'}</div><button type="button" class="icon-btn" title="Remove row" onclick="estDelRow(${i})">✕</button></div>`).join('')||'<p class="sm">No line items yet. Click “+ Add line item” or “Load scope items (0 hrs)”.</p>'}
       </div>
       <div class="card"><h2>Payment milestones</h2>
-        ${e.milestones.map((m,i)=>`<div class="est-row"><input aria-label="Milestone name" value="${esc(m.name)}" onchange="estMs(${i},'name',this.value)"><input type="number" min="0" max="100" aria-label="Percent" value="${Number(m.pct)||0}" onchange="estMs(${i},'pct',this.value)"><div class="sm" style="text-align:right;font-weight:600">${esc(cur)}${Math.round(totalCost*(Number(m.pct)||0)/100).toLocaleString()}</div><span></span></div>`).join('')}
+        ${e.milestones.map((m,i)=>`<div class="est-row"><input aria-label="Milestone name" value="${esc(m.name)}" onchange="estMs(${i},'name',this.value)"><input type="number" min="0" max="100" aria-label="Percent" value="${Number(m.pct)||0}" onchange="estMs(${i},'pct',this.value)"><div class="sm" style="text-align:right;font-weight:600">${hasNums?esc(cur)+Math.round(totalCost*(Number(m.pct)||0)/100).toLocaleString():'—'}</div><span></span></div>`).join('')}
       </div>`;
     }
 
-    const SB_NAV=[
+    const SB_PRIMARY=[
       ['req','Requirements','<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>','See what the client wants, what is unclear, and what is still missing.'],
-      ['dec','Decisions','<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/>','Check which important project choices are settled and which are still open.'],
       ['q','Questions','<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>','See questions to ask the client and send a shareable link in one click.'],
       ['rm','Approvals','<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>','Review and approve new client messages or replies before adding them to the brief.'],
-      ['sc','Scope Guard','<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>','Check if extra client asks are out of scope and create a change request.'],
-      ['est','Estimate & Quote','<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>','Estimate hours, costs, and payment stages to build a quote.'],
-      ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>','View short bullet-point highlights of confirmed requirements to copy or share.'],
-      ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>','Step-by-step guided questions to fill missing details faster.'],
       ['pr','Build Prompt','<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>','Turn approved requirements into ready-to-use developer instructions.'],
       ['cl','Client Sign-off','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>','Create a final client sign-off link (7-day expiry).']
+    ];
+    const SB_TOOLS=[
+      ['dec','Decisions','<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/>','Check which important project choices are settled and which are still open.'],
+      ['sc','Scope Guard','<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>','Check if extra client asks are out of scope and create a change request.'],
+      ['est','Estimate & Quote','<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>','Enter your own hours, rate (₹), and payment milestones.'],
+      ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>','View short bullet-point highlights of confirmed requirements to copy or share.'],
+      ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>','Step-by-step guided questions to fill missing details faster.']
     ];
 
     const WHY_SLOT={
@@ -537,32 +580,23 @@
       return Boolean(S&&(S.text||S.items.length||(S.gaps&&S.gaps.length)||S.pending.length||(S.msgs&&S.msgs.length)||S.iv||S.tab==='iv'));
     }
 
-    function autoRevealBrief(){
-      if(!S||UI.rpOpen||UI.userClosedBrief)return;
-      const openQs=qlist().filter(q=>!(S.qs[q.n]||{}).rm&&!(S.qs[q.n]||{}).res);
-      const pendingDone=S.pending.length===0;
-      const ivDone=S.iv&&(S.iv.stopped||(typeof cand==='function'&&cand().length===0));
-      const allQsDone=(openQs.length===0&&S.items.some(i=>i.cls==='C'))||ivDone;
-      if(pendingDone&&allQsDone){
-        UI.rpTab='br';
-        UI.rpOpen=true;
-      }
-    }
+    function autoRevealBrief(){}
 
     function syncShellChrome(){
       const sh=$('#shell');
       const hasS=hasWork();
       $('#sbWorkspace').hidden=!hasS;
-      $('#histBtn').hidden=!hasS;
+      if($('#rpToggleBtn'))$('#rpToggleBtn').hidden=!hasS;
+      const mob=window.innerWidth<=960;
       if(!hasS){
         UI.rpOpen=false;UI.rpWide=false;
         sh.classList.remove('right-open','right-wide');
       }else{
+        if(mob&&UI.rpOpen)sh.classList.add('left-closed');
         sh.classList.toggle('right-open',UI.rpOpen);
         sh.classList.toggle('right-wide',UI.rpOpen&&UI.rpWide);
-        $('#histBtn').classList.toggle('on',UI.rpOpen&&UI.rpTab==='hs');
+        if($('#rpToggleBtn'))$('#rpToggleBtn').classList.toggle('on',UI.rpOpen);
       }
-      const mob=window.innerWidth<=960;
       const backdrop=(mob&&(!sh.classList.contains('left-closed')||UI.rpOpen));
       sh.classList.toggle('mobile-backdrop',backdrop);
       document.querySelectorAll('.rp-tab').forEach(b=>b.classList.toggle('on',b.dataset.rp===UI.rpTab));
@@ -582,7 +616,7 @@
     function toggleRightPane(rpTab){
       if(!S)return;
       if(UI.rpOpen&&(!rpTab||UI.rpTab===rpTab)){UI.rpOpen=false;UI.rpWide=false;UI.userClosedBrief=true;}
-      else{if(rpTab)UI.rpTab=rpTab;UI.rpOpen=true;UI.userClosedBrief=false;renderRightPane();}
+      else{if(rpTab)UI.rpTab=rpTab;else if(!['msg','br','sum','rd','hs'].includes(UI.rpTab))UI.rpTab='msg';UI.rpOpen=true;UI.userClosedBrief=false;renderRightPane();}
       renderSidebarNav();
       syncShellChrome();
     }
@@ -591,13 +625,13 @@
       const box=$('#sbTabs');
       if(!S){box.innerHTML='';return;}
       const cur=S.tab;
-      box.innerHTML=SB_NAV.map(([k,l,icon,tip])=>{
+      const btn=(k,l,icon,tip)=>{
         const badge=(k==='rm'&&S.pending.length)?`<span class="sb-badge">${S.pending.length}</span>`:'';
         return`<button type="button" class="sb-item ${k===cur?'on':''}" data-tip="${esc(tip)}" title="${esc(tip)}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
-      }).join('')+
-      `<div class="sb-label" style="margin-top:6px">Summary &amp; Checks</div>`+
-      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='br'?'on':''}" data-tip="View, edit, copy, or print the final Summary and Project Brief PDF." title="View, edit, copy, or print the final Summary and Project Brief PDF." onclick="openRightPane('br')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Project Brief (PDF)</span></button>`+
-      `<button type="button" class="sb-item ${UI.rpOpen&&UI.rpTab==='rd'?'on':''}" data-tip="See if the project is ready to build and what blockers are left." title="See if the project is ready to build and what blockers are left." onclick="openRightPane('rd')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Readiness</span></button>`;
+      };
+      const toolsOpen=SB_TOOLS.some(([k])=>k===cur);
+      box.innerHTML=SB_PRIMARY.map(x=>btn(...x)).join('')
+        +`<details class="sb-tools" ${toolsOpen?'open':''}><summary>More tools</summary><div style="margin-top:4px">${SB_TOOLS.map(x=>btn(...x)).join('')}</div></details>`;
     }
 
     window.selectView=k=>{
@@ -629,13 +663,11 @@
         `<div class="card"><h2>Progress &amp; Build Gate</h2><p class="sm">${st} of ${RL.length} relevant decisions settled · Coverage: <b>${cv.pct}%</b></p><div class="bar"><i style="width:${cv.pct}%"></i></div><div class="sm">Build gate: <b class="${gt.status==='Ready to Build'?'C':gt.status==='Almost Ready'?'U':'X'}">${gt.status}</b></div></div>`+
         `<div class="card"><h2>Scope risk: <span class="${rk.lvl==='Low'?'C':rk.lvl==='Medium'?'U':'X'}">${rk.lvl}</span></h2><p class="sm">${rk.tot} points from weighted factors (Low 0–3, Medium 4–7, High 8+). Click counts above to inspect items.</p>${rk.f.map(f=>`<div class="it sm"><b>${f.t}</b><br>${f.why}<br><i>→ ${f.act}</i></div>`).join('')||'<p class="sm">No major scope risks flagged.</p>'}<button class="p" style="width:100%;margin-top:6px" type="button" onclick="openRightPane('br')">Open Brief (PDF)</button></div>`;
       }else if(UI.rpTab==='msg'){
-        out=`<div class="card"><h2>Client messages</h2><p class="sm">Newest first. Highlighted quotes are verified against their source.</p></div>`+
-        (S.msgs||[]).slice().reverse().map(m=>msg(m.label+' · '+m.t,m.text,'Saved on the server')).join('')+
-        msg('Original request',S.text||'(none: this project was started from the interview)',S.text.length+' characters');
+        out=buildMsgTabHtml();
       }else if(UI.rpTab==='rd'){
         out=readiness();
       }else if(UI.rpTab==='hs'){
-        out=`<div class="card"><h2>Activity history</h2><p class="sm">Append-only audit trail saved on the server with this project.</p></div>`+
+        out=`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Activity history</h2><button type="button" onclick="openRightPane('rd')">← Back to Readiness</button></div><p class="sm">Append-only audit trail saved on the server with this project.</p></div>`+
         (S.hist.length?S.hist.slice().reverse().map(e=>`<div class="it sm"><b>${e.id} · ${esc(e.type)}</b> · ${esc(e.t)}<br>Requirement: ${esc(e.rid||'—')} · Source: ${esc(srcLabel(e.src))}<br>Previous: ${esc(e.prev)} → New: ${esc(e.next)}<br>Status: ${esc(e.status)}</div>`).join(''):'<p class="sm">No events yet.</p>');
       }
       $('#rpBody').innerHTML=out;
@@ -736,7 +768,8 @@
 
     if(window.innerWidth<=960)$('#shell').classList.add('left-closed');
     $('#sbCloseBtn').onclick=()=>{$('#shell').classList.add('left-closed');syncShellChrome();};
-    $('#sbOpenBtn').onclick=()=>{$('#shell').classList.remove('left-closed');syncShellChrome();};
+    $('#sbOpenBtn').onclick=()=>{if(window.innerWidth<=960){UI.rpOpen=false;UI.rpWide=false;}$('#shell').classList.remove('left-closed');syncShellChrome();};
+    if($('#rpToggleBtn'))$('#rpToggleBtn').onclick=()=>toggleRightPane();
     $('#backdrop').onclick=()=>{$('#shell').classList.add('left-closed');UI.rpOpen=false;UI.rpWide=false;syncShellChrome();};
 
     $('#rpCloseBtn').onclick=()=>{UI.rpOpen=false;UI.rpWide=false;UI.userClosedBrief=true;syncShellChrome();};
