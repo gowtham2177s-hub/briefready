@@ -498,7 +498,7 @@
       ['ai','Key Points','<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>','View short bullet-point highlights of confirmed requirements to copy or share.'],
       ['iv','Interview','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>','Step-by-step guided questions to fill missing details faster.'],
       ['pr','Build Prompt','<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>','Turn approved requirements into ready-to-use developer instructions.'],
-      ['cl','Client Link','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>','Create and manage client answer links and final sign-off links.']
+      ['cl','Client Sign-off','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>','Create a final client sign-off link (7-day expiry).']
     ];
 
     const WHY_SLOT={
@@ -675,7 +675,7 @@
       }else if(tab==='pr'){
         h+=`<div class="view-head"><div><h2>Build prompt</h2><p>Generate verified instructions for developers or AI coding tools.</p></div></div>`+(typeof promptTab==='function'?promptTab():'');
       }else if(tab==='cl'){
-        h+=`<div class="view-head"><div><h2>Client Link &amp; Sign-off</h2><p>Collect client answers or confirmation without requiring an account.</p></div></div>`+(typeof linkTab==='function'?linkTab():'');
+        h+=`<div class="view-head"><div><h2>Client Sign-off</h2><p>Share approved requirements for client Yes/No confirmation without an account.</p></div></div>`+(typeof linkTab==='function'?linkTab():'');
       }else if(tab==='iv'){
         h+=ivTab();
       }else if(tab==='ai'){

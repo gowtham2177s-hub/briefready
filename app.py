@@ -193,6 +193,13 @@ def create_app(db=None):
         hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
                  'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
                 for n, h in enumerate(store.all('SELECT * FROM history WHERE project_id=? ORDER BY id', pid), 1)]
+        signoff_rows = store.all('SELECT * FROM signoffs WHERE project_id=? ORDER BY id DESC', pid)
+        last_signed = max((s for s in signoff_rows if s['signed']), key=lambda s: s['signed'], default=None)
+        agreed_at_signoff = {}
+        last_signed_ts = 0
+        if last_signed:
+            last_signed_ts = last_signed['signed'] or 0
+            agreed_at_signoff = {l['id']: l['text'] for l in json.loads(last_signed['record']).get('lines', []) if l.get('id')}
         def shape(i):
             a = sources.get(i['answer_id'], {})
             rid = f'R{i["id"]}'
@@ -233,8 +240,14 @@ def create_app(db=None):
             val_disp = re.sub(r'^[^:]{1,40}:\s*', '', clean_lbl) or '—'
             if 'Excluded' in i['flags'] and not val_disp.lower().startswith('excluded'):
                 val_disp = 'Excluded: ' + val_disp
+            changed_after_signoff = False
+            if last_signed:
+                if i['status'] == 'accepted' and i['kind'] == 'requirement':
+                    changed_after_signoff = agreed_at_signoff.get(i['id']) != checks.line_text(i)
+                elif i['status'] == 'pending' and (i.get('created') or 0) > last_signed_ts:
+                    changed_after_signoff = True
             return {'id': i['id'], 'rid': rid, 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'],
-                    'label': clean_lbl, 'value_display': val_disp,
+                    'label': clean_lbl, 'value_display': val_disp, 'changed_after_signoff': changed_after_signoff,
                     'priority': checks.PRIORITY_SLOTS.get(i['slot'], 'P3'),
                     'question_label': i.get('question') or a.get('question') or checks.RULE_QUESTIONS.get(i['slot'], ''),
                     'original': i['original'], 'quote': i['quote'], 'flags': i['flags'], 'question': i['question'],
@@ -1078,6 +1091,7 @@ def create_app(db=None):
     def signoff_view(pid, items):
         rows = store.all('SELECT * FROM signoffs WHERE project_id=? ORDER BY id DESC', pid)
         out = [{'id': s['id'], 'revoked': bool(s['revoked']), 'expired': s['expires'] < time.time(),
+                'expires_at': utc(s['expires']),
                 'signed': s['signed'] and utc(s['signed']), 'record': s['record'] and json.loads(s['record'])} for s in rows]
         last = max((s for s in rows if s['signed']), key=lambda s: s['signed'], default=None)
         changes = []

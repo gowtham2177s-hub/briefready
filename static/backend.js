@@ -183,7 +183,7 @@ window.reqTab=()=>{
     }else if(m){
       body=`<div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(WHY_SLOT[m.n]||'Needed to complete the project scope.')}</div><div class="sm" style="margin-top:4px"><b>Status:</b> Not yet answered — answer in the Questions tab.</div></div>`;
     }
-    return`<details class="it req-card"><summary><div class="req-row-sum"><div><b>${esc(r.name)}</b><div class="sm">${esc(r.qLabel)}</div></div><div><b>${esc(r.value)}</b></div><div class="sm">${esc(r.src)}</div><div><span class="b M">${r.prio}</span></div><div><span class="b ${r.st.cls}">${esc(r.st.label)}</span></div></div></summary>${body}</details>`;
+    return`<details class="it req-card"><summary><div class="req-row-sum"><div><b>${esc(r.name)}</b><div class="sm">${esc(r.qLabel)}</div></div><div><b>${esc(r.value)}</b></div><div class="sm">${esc(r.src)}</div><div><span class="b M">${r.prio}</span></div><div><span class="b ${r.st.cls}">${esc(r.st.label)}</span>${i&&i.changed_after_signoff?'<span class="b U">Changed after sign-off</span>':''}</div></div></summary>${body}</details>`;
   };
   const renderGroup=(title,prio,collapsed)=>{
     const list=rows.filter(r=>r.prio===prio).sort((a,b)=>a.sortSlot-b.sortSlot);
@@ -445,55 +445,27 @@ window.copyReminder=kind=>{
     :`Hi,\n\nQuick reminder on the short question link I sent for "${name}" — once you submit your answers, I can lock in the timeline and brief. Thanks!`;
   copy(txt,'Reminder copied');
 };
-window.linkTab=()=>{
-  const qs=linkQs();
-  return`<div class="card"><h2>Send questions to the client</h2><p class="sm">The client needs no account and sees only the project name and the ticked questions. Their answers wait for your approval.</p>${qs.map(q=>`<label class="ck"><input type="checkbox" class="lq" data-n="${q.n}"><span>${esc(qt(q))}</span></label>`).join('')||'<p class="sm">No open questions.</p>'}<div class="row" style="margin-top:10px"><label class="sm">Expires in <select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button class="p" onclick="makeLink()">Create link</button></div>
-  ${S.linkUrl?`<div class="it" style="margin-top:10px"><b>Copy this link now. It is shown only once.</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}</div>
-  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Links</h2><button class="sp" onclick="openProject(${pid},'rm')">Check for new answers</button></div>${S.links.map(l=>`<div class="it sm">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button onclick="copyReminder('link')">Copy reminder</button> <button onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')||'<p class="sm" style="margin:0">None yet.</p>'}</div>${signCard()}`;
-};
-window.makeLink=()=>{
-  const chosen=[...document.querySelectorAll('.lq:checked')].map(x=>{const q=linkQs().find(q=>q.n==x.dataset.n);return{slot:q.n,text:qt(q)}});
-  if(!chosen.length){toast('Tick at least one question');return}
-  const days=Number($('#days').value);
-  busy('Creating link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project)});
-};
-window.makeLinkFromQuestions=()=>{
-  const boxes=[...document.querySelectorAll('.qlcb:checked')];
-  const qs=(S&&S.smartQs&&S.smartQs.questions)||[];
-  const chosen=boxes.map(x=>{
-    const idx=x.dataset.qidx;
-    if(idx!==undefined&&qs[Number(idx)])return{slot:qs[Number(idx)].slot,text:qs[Number(idx)].question};
-    const q=qlist().find(qq=>qq.n==x.dataset.n);
-    return q?{slot:q.n,text:qt(q)}:null;
-  }).filter(Boolean);
-  if(!chosen.length)return toast('Select at least one question first');
-  const days=Number(($('#qDays')||{value:7}).value)||7;
-  busy('Creating client link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project,'q');toast('Shareable Client Link created');});
-};
-window.shareOneQuestion=(slot,customText)=>{
-  const q=qlist().find(qq=>qq.n===slot);
-  const text=customText||(q?qt(q):T[slot-1]||'Please clarify this detail.');
-  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:[{slot,text}],days:7});S.linkUrl=location.origin+r.path;load(r.project,S?S.tab:'q');toast('Client Link ready to share');});
-};
-window.shareSmartQuestionsLink=()=>{
-  const qs=(S&&S.smartQs&&S.smartQs.questions)||[];
-  if(!qs.length)return toast('No smart questions available yet');
-  const chosen=qs.slice(0,10).map(q=>({slot:q.slot,text:q.question}));
-  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days:7});S.linkUrl=location.origin+r.path;load(r.project,'req');toast('Client Link created for smart questions');});
-};
-window.revoke=id=>{if(confirm('Revoke this link? The client can no longer use it.'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/links/'+id,'DELETE');S.linkUrl='';load(r.project)})};
+window.linkTab=()=>signCard();
+window.revoke=id=>{if(confirm('Revoke this link? The client can no longer use it.'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/links/'+id,'DELETE');S.linkUrl='';load(r.project,'q');toast('Client link revoked')})};
 
-const linkQs=()=>{
-  const qs=qlist().filter(q=>!(S.qs[q.n]||{}).rm&&!(S.qs[q.n]||{}).res);
-  [...S.items,...S.pending.map(p=>p.r)].filter(i=>i.cls==='U'&&(i.slot===5||i.slot===14)&&!qs.some(q=>q.n===i.slot))
-    .forEach(i=>qs.some(q=>q.n===i.slot)||qs.push({n:i.slot,q:i.slot===5?'Which design style do you mean?':'By what date, or within how long?'}));
-  return qs;
+const signCard=()=>{
+  const isLocal=/^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+  const localWarn=isLocal?`<div class="it sm" style="border-color:var(--warn-bd);margin-bottom:10px"><b>Local server notice:</b> Links starting with <code>localhost</code> or <code>127.0.0.1</code> only work on this device and are not publicly accessible to remote clients unless deployed (e.g. Railway).</div>`:'';
+  return`<div class="card">
+    <h2>Client Sign-off</h2>
+    <p class="sm">Sends latest approved requirements and lists open points as not agreed. This is a project confirmation record, not a legal signature.</p>
+    ${localWarn}
+    <div class="row"><button type="button" class="p" onclick="makeSign()">Create link (7-day expiry)</button></div>
+    ${S.signUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Copy link now (shown once · expires in 7 days):</b><div style="margin:4px 0"><a href="${esc(S.signUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.signUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.signUrl,'Sign-off link copied')">Copy link</button></div></div>`:''}
+    ${S.changes&&S.changes.length?`<h3 class="gh">Changed after sign-off</h3><p class="sm">Approve changes, then send a new sign-off.</p>${S.changes.map(c=>`<div class="it sm"><b>Agreed:</b> ${esc(c.agreed)}<br><b>Now:</b> ${esc(c.now)}</div>`).join('')}`:''}
+    <h3 class="gh">Sign-off status &amp; history</h3>
+    ${S.signoffs&&S.signoffs.length?S.signoffs.map(s=>s.signed
+      ?`<details class="it sm" style="margin-top:8px"><summary>${bg('st-green','CONFIRMED')}Locked record · ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary><div class="req-body">${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${(s.record.lines||[]).map(l=>`<div><b>${l.ok?'Yes':'No'}:</b> ${esc(l.text)}${l.comment?' — '+esc(l.comment):''}</div>`).join('')}${(s.record.open||[]).map(o=>`<div class="sm">Not agreed: ${esc(o)}</div>`).join('')}</div></details>`
+      :`<div class="it sm" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div>${s.revoked?bg('X','REVOKED'):s.expired?bg('M','EXPIRED'):bg('st-orange','WAITING FOR CLIENT')}<span>${s.revoked?'Cancelled / revoked':s.expired?'Expired':'Active (expires '+esc(s.expires_at||'in 7 days')+')'}</span></div>${!s.revoked&&!s.expired?`<button type="button" onclick="revokeSign(${s.id})">Revoke</button>`:''}</div>`).join(''):'<p class="sm" style="margin:6px 0 0">No sign-off links created yet.</p>'}
+  </div>`;
 };
-const signCard=()=>`<div class="card"><h2>Client sign-off</h2><p class="sm">Sends approved lines, and lists open points as not agreed. A confirmation record, not a legal signature.</p><button class="p" onclick="makeSign()">Create sign-off link (7 days)</button>${S.signUrl?`<div class="it" style="margin-top:10px"><b>Shown only once:</b><div style="margin:4px 0"><a href="${esc(S.signUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.signUrl)}</a></div><div class="row"><button onclick="copy(S.signUrl,'Link copied')">Copy link</button><button onclick="copyInvite(S.signUrl,'signoff')">Copy invite message</button></div></div>`:''}
-${S.changes.length?`<h3 class="gh">Changed after sign-off</h3><p class="sm">Approve changes, then send a new sign-off.</p>${S.changes.map(c=>`<div class="it sm"><b>Agreed:</b> ${esc(c.agreed)}<br><b>Now:</b> ${esc(c.now)}</div>`).join('')}`:''}
-${S.signoffs.map(s=>s.signed?`<details class="it sm" style="margin-top:8px"><summary>Locked record, ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary>${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${s.record.lines.map(l=>`<div>${l.ok?'Yes':'No'}: ${esc(l.text)} ${esc(l.comment)}</div>`).join('')}${s.record.open.map(o=>`<div>Not agreed: ${esc(o)}</div>`).join('')}</details>`:`<div class="it sm" style="margin-top:8px">${s.revoked?'Revoked':s.expired?'Expired':`Waiting for client <button onclick="copyReminder('signoff')">Copy reminder</button> <button onclick="revokeSign(${s.id})">Revoke</button>`}</div>`).join('')}</div>`;
-window.makeSign=()=>busy('Creating link…',async()=>{await flush();const r=await api('/api/projects/'+pid+'/signoffs','POST',{days:7});S.signUrl=location.origin+r.path;load(r.project)});
-window.revokeSign=id=>{if(confirm('Revoke this sign-off link?'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/signoffs/'+id,'DELETE');S.signUrl='';load(r.project)})};
+window.makeSign=()=>busy('Creating sign-off link…',async()=>{await flush();const r=await api('/api/projects/'+pid+'/signoffs','POST',{days:7});S.signUrl=location.origin+r.path;load(r.project,'cl');toast('7-day sign-off link ready')});
+window.revokeSign=id=>{if(confirm('Revoke this sign-off link?'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/signoffs/'+id,'DELETE');S.signUrl='';load(r.project,'cl');toast('Sign-off link revoked')})};
 
 // ---------- approval queue ----------
 async function decide(id,action,replace){
