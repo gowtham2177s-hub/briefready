@@ -166,27 +166,133 @@ def from_answer(slot, answer):
         key = f'unclear:{slot}:{norm(answer)[:60]}'
     return finding(kind, slot, key, label, answer, question=FOLLOW_UP.get(slot, '') if kind == 'unclear' else '')
 
-def build_prompt(name, accepted, disputed_slots):
-    """Build prompt from approved items only. `accepted` must already be filtered."""
+PROMPT_SECTIONS_10 = [
+    ('overview', '1. Developer Role and Project Overview'),
+    ('goal_users', '2. Goal and Target Users'),
+    ('pages_features', '3. Pages, Features and Behaviour'),
+    ('flows_design', '4. User Flows and Design'),
+    ('database_data', '5. Database and Data Requirements'),
+    ('integrations_tech', '6. Integrations and Technology'),
+    ('constraints', '7. Constraints, Budget and Deadline'),
+    ('acceptance', '8. Quality and Acceptance Criteria'),
+    ('testing_open', '9. Testing and Open Questions'),
+    ('delivery', '10. Development and Delivery Instructions'),
+]
+
+def prompt_draft_status(accepted):
+    """Return (is_draft, missing_core_names) when Goal, Pages, or Features are absent."""
+    req = [i for i in accepted if i['kind'] == 'requirement' and 'Excluded' not in i['flags']]
+    covered = {i['slot'] for i in req}
+    missing = []
+    if 1 not in covered and 0 not in covered:
+        missing.append('Goal')
+    if 3 not in covered:
+        missing.append('Pages')
+    if not (covered & {4, 9, 10, 11}):
+        missing.append('Features')
+    return bool(missing), missing
+
+def build_prompt(name, accepted, disputed_slots, signed_ids=()):
+    """Build 10-section developer prompt from approved items only."""
     req = [i for i in accepted if i['kind'] == 'requirement']
-    val = lambda i: re.sub(r'^[^:]{1,40}: ', '', i['label']) + (' (only if the stated condition is met)' if 'Conditional' in i['flags'] else '')
+    if not accepted:
+        return ''
+    signed_set = set(signed_ids or ())
+    def fmt_req(i):
+        v = re.sub(r'^[^:]{1,40}: ', '', i['label'])
+        tag = ' [Signed-Off Baseline]' if i.get('id') in signed_set else ''
+        cond = ' (only if the stated condition is met)' if 'Conditional' in i['flags'] else ''
+        return f'{v}{cond}{tag} (#R{i.get("id", "?")})'
     def pick(slots, excluded=False):
-        return [val(i) for i in req if i['slot'] in slots and ('Excluded' in i['flags']) == excluded]
-    goal = pick([0, 1, 2])
-    pages, features, design = pick([3]), pick([4, 9, 10, 11]), pick([5, 6])
-    constraints = pick([7, 8, 12, 13, 14, 15]) + ['Do NOT include: ' + v for v in pick(range(16), True)]
-    checks = [f'The {v} page exists and is reachable' for v in pages] + [f'{v} works as described' for v in features] + \
-             [f'{v} is not present' for v in pick(range(16), True)]
-    guess = [val(i) + (f' (ask: {i["question"]})' if i['question'] else '') for i in accepted if i['kind'] != 'requirement']
+        return [fmt_req(i) for i in req if i['slot'] in slots and ('Excluded' in i['flags']) == excluded]
+
+    is_draft, missing_core = prompt_draft_status(accepted)
+    draft_tag = f' [DRAFT — missing: {", ".join(missing_core)}]' if is_draft else ''
+    goal_list = pick([0, 1, 2])
+    pages = pick([3])
+    features = pick([4, 9, 10, 11])
+    design = pick([5, 6])
+    data_reqs = [fmt_req(i) for i in req if i['slot'] in (4, 8, 9, 10) and 'Excluded' not in i['flags']]
+    integrations = pick([11, 12])
+    constraints = pick([7, 13, 14, 15]) + ['Do NOT include: ' + v for v in pick(range(16), True)]
+    checks = ([f'The {v} screen/page renders cleanly and is reachable' for v in pages]
+              + [f'{v} behaves strictly as approved' for v in features]
+              + [f'Confirm excluded scope is absent: {v}' for v in pick(range(16), True)])
+
+    guess = [re.sub(r'^[^:]{1,40}: ', '', i['label']) + (f' (ask: {i["question"]})' if i['question'] else '')
+             for i in accepted if i['kind'] != 'requirement']
     covered = {i['slot'] for i in req}
     guess += [f'{SLOT_NAMES[s]}: not specified' for s in (1, 2, 3, 4, 5, 7, 12, 13, 14) if s not in covered]
     guess += [f'{SLOT_NAMES[s]}: the client gave conflicting information, confirm before building' for s in sorted(disputed_slots)]
-    def block(title, lines):
-        return f'## {title}\n' + ('\n'.join('- ' + l for l in lines) if lines else '- No approved items')
-    return '\n\n'.join([f'# Build prompt: {name}',
-        'Build only what is listed below. Treat everything under DO NOT GUESS as an open question: ask, do not invent.',
-        block('Goal', goal), block('Pages', pages), block('Features', features), block('Design', design),
-        block('Constraints', constraints), block('Acceptance checks', checks), block('DO NOT GUESS', guess)])
+
+    def sec(title, lines):
+        body = '\n'.join('- ' + l for l in lines) if lines else '- None specified yet — see DO NOT GUESS below'
+        return f'## {title}\n{body}'
+
+    header = (f'# Build prompt: {name}{draft_tag}\n'
+              'Role: Senior Full-Stack Developer. Build ONLY the verified requirements approved below.')
+    overview_lines = (goal_list or [f'Project: {name}']) + (
+        ['Baseline status: Locked against latest client sign-off'] if signed_set else ['Baseline status: Approved project requirements']
+    )
+    flows = (design or ['Follow clean, responsive layout consistent with approved pages']) + [
+        f'Primary flow covers approved features ({len(features)} confirmed)' if features else 'Primary flow awaits confirmed features'
+    ]
+    delivery = [
+        'Implement incremental tests verifying each acceptance check.',
+        'Do not invent unapproved features, tools, prices, or deadlines listed in DO NOT GUESS.',
+        'Deliver runnable build with clear setup and verification steps.',
+    ]
+    guess_block = '## DO NOT GUESS\n' + ('\n'.join('- ' + g for g in guess) if guess else '- No open questions remaining')
+    return '\n\n'.join([
+        header,
+        sec('1. Developer Role and Project Overview', overview_lines),
+        sec('2. Goal and Target Users', goal_list),
+        sec('3. Pages, Features and Behaviour', pages + features),
+        sec('4. User Flows and Design', flows),
+        sec('5. Database and Data Requirements', data_reqs or ['Persist only data required by approved features']),
+        sec('6. Integrations and Technology', integrations),
+        sec('7. Constraints, Budget and Deadline', constraints),
+        sec('8. Quality and Acceptance Criteria', checks),
+        '## 9. Testing and Open Questions\n- Write automated tests for every approved feature and exclusion.\n\n' + guess_block,
+        sec('10. Development and Delivery Instructions', delivery),
+    ])
+
+def verify_prompt_evidence_lock(sections_dict, accepted):
+    """Ensure every 10-section key is complete (not cut off) and represents every approved requirement."""
+    if not isinstance(sections_dict, dict):
+        return False, 'Prompt payload is not a dictionary.'
+    req = [i for i in accepted if i['kind'] == 'requirement']
+    full_parts = []
+    for key, _ in PROMPT_SECTIONS_10:
+        val = clean(sections_dict.get(key), 4000)
+        if not val or len(val) < 12 or val.endswith(('...', '…')):
+            return False, f'Section "{key}" is missing or incomplete.'
+        full_parts.append(val)
+    combined = norm('\n'.join(full_parts))
+    allowed_nums = set(re.findall(r'\d+', ' '.join(i['label'] + ' ' + i.get('quote', '') for i in req)))
+    # Allow section header numbers 1..10
+    allowed_nums |= {str(n) for n in range(1, 11)}
+    # Verify every approved requirement is represented either by #R<id> or key content tokens
+    for item in req:
+        rid_tok = f'r{item.get("id")}'
+        val = norm(value_of(item['label']))
+        toks = [w for w in re.findall(r'[a-z0-9]+', val) if len(w) > 2]
+        matched = (rid_tok in combined) or (toks and all(t in combined for t in toks[:3]))
+        if not matched:
+            return False, f'Missing approved requirement in generated prompt: {item["label"]}'
+    return True, ''
+
+def format_10_section_prompt(name, sections_dict, base_prompt, accepted):
+    """Assemble verified Gemini 10-section prompt preserving DO NOT GUESS & draft header."""
+    is_draft, missing_core = prompt_draft_status(accepted)
+    draft_tag = f' [DRAFT — missing: {", ".join(missing_core)}]' if is_draft else ''
+    guess_part = base_prompt.split('## DO NOT GUESS', 1)[1] if '## DO NOT GUESS' in base_prompt else '\n- Confirm open items before building'
+    blocks = [f'# Build prompt: {name}{draft_tag}\nRole: Senior Full-Stack Developer. Verified Evidence-Locked prompt.']
+    for key, title in PROMPT_SECTIONS_10:
+        text = clean(sections_dict.get(key), 4000)
+        blocks.append(f'## {title}\n{text}')
+    blocks.append('## DO NOT GUESS' + guess_part)
+    return '\n\n'.join(blocks)
 
 SECTIONS = ['goal', 'pages', 'features', 'design', 'constraints', 'acceptance_checks']
 
@@ -208,16 +314,23 @@ def check_wording(data, accepted):
 
 def apply_wording(prompt, wording):
     """Swap in checked AI wording section by section; DO NOT GUESS is never AI-written."""
-    titles = {'goal': 'Goal', 'pages': 'Pages', 'features': 'Features', 'design': 'Design',
-              'constraints': 'Constraints', 'acceptance_checks': 'Acceptance checks'}
+    titles = {'goal': ('## Goal\n', '## 2. Goal and Target Users\n'),
+              'pages': ('## Pages\n', '## 3. Pages, Features and Behaviour\n'),
+              'features': ('## Features\n', '## 3. Pages, Features and Behaviour\n'),
+              'design': ('## Design\n', '## 4. User Flows and Design\n'),
+              'constraints': ('## Constraints\n', '## 7. Constraints, Budget and Deadline\n'),
+              'acceptance_checks': ('## Acceptance checks\n', '## 8. Quality and Acceptance Criteria\n')}
     blocks = prompt.split('\n\n')
-    for key, title in titles.items():
+    for key, hdrs in titles.items():
         if not wording.get(key):
             continue
         for n, b in enumerate(blocks):
-            if b.startswith(f'## {title}\n'):
-                keep = [l for l in b.split('\n')[1:] if l.startswith('- Do NOT include') or l.endswith(' is not present')]
-                blocks[n] = '\n'.join([f'## {title}'] + ['- ' + t for t in wording[key]] + keep)
+            if any(b.startswith(h) for h in hdrs):
+                title_line = b.split('\n')[0]
+                keep = [l for l in b.split('\n')[1:] if l.startswith('- Do NOT include') or ' is not present' in l or 'excluded scope' in l]
+                existing_extra = [l for l in b.split('\n')[1:] if key == 'pages' and not any(l.startswith('- ' + w) for w in wording.get('features', [])) and 'Feature' in l]
+                blocks[n] = '\n'.join([title_line] + ['- ' + t for t in wording[key]] + existing_extra + keep)
+                break
     return '\n\n'.join(blocks)
 
 PREVIEWS = ('Minimal', 'Bold', 'Corporate')

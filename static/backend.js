@@ -322,7 +322,7 @@ window.checklist=()=>{
 window.tick=box=>{S.ticks[box.dataset.k]=box.checked;flush()};
 window.draftOverview=()=>busy('Asking Gemini…',async()=>{
   const r=await api('/api/projects/'+pid+'/prompt','POST',{ai:true});
-  const m=r.note.startsWith('AI')&&r.prompt.match(/## Goal\n([\s\S]*?)\n\n/);
+  const m=r.note&&!r.fallback&&r.prompt.match(/## (?:Goal|2\. Goal and Target Users)\n([\s\S]*?)\n\n/);
   if(!m){toast(r.note||'Approve some items first');return}
   S.edits['Project Overview']=m[1].replace(/^- /gm,'• ');render();toast('AI wording added. Review and edit it.');
 });
@@ -351,12 +351,38 @@ window.downloadTasks=fmt=>{
   else{const q=s=>'"'+String(s).replace(/"/g,'""')+'"';body='ID,Title,Category,Status,Acceptance\n'+t.map(x=>[x.id,x.title,x.category,x.status,x.acceptance].map(q).join(',')).join('\n');mime='text/csv';ext='csv';}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download='briefready-tasks.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
-window.promptTab=()=>`<div class="card"><h2>Generated instructions</h2><p class="sm">Only approved items become instructions. Open points are listed under DO NOT GUESS. You can edit the text before copying.</p>${S.promptNote?`<p class="U sm">${esc(S.promptNote)}</p>`:''}<textarea style="min-height:340px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea><div class="row" style="margin-top:10px"><button class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button><button onclick="regen(true)">Generate with Gemini wording</button><button onclick="copy(S.prompt||'','Prompt copied')">Copy</button></div></div>
-<div class="card"><h2>Export build tasks (GitHub / Linear / Notion)</h2><p class="sm">Turn approved requirements and exclusions into developer tickets.</p><div class="row"><button type="button" onclick="copyTasksMd()">Copy Markdown checklist</button><button type="button" onclick="downloadTasks('csv')">Download CSV</button><button type="button" onclick="downloadTasks('json')">Download JSON</button></div></div>
-${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
-window.regen=ai=>busy(ai?'Asking Gemini…':'Building…',async()=>{
+window.promptTab=()=>{
+  if(!S.items.some(i=>i.kind==='requirement'||i.cls==='U')){
+    return`<div class="card"><h2>No approved requirements yet</h2><p class="sm">Approve at least one requirement before generating a Build Prompt. Nothing unapproved is ever included.</p><div class="row"><button type="button" class="p" onclick="selectView('rm')">Go to Approvals →</button></div></div>`;
+  }
+  const signed=Boolean(S.promptMeta&&S.promptMeta.signed_baseline||(S.signoffs&&S.signoffs.some(s=>s.signed)));
+  const draft=Boolean(S.promptMeta&&S.promptMeta.is_draft);
+  const miss=(S.promptMeta&&S.promptMeta.missing_core)||[];
+  const sugs=(S.promptMeta&&S.promptMeta.ai_suggestions)||[];
+  return`<div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h2 style="margin:0">Developer Build Prompt</h2>
+      <div class="row">${signed?'<span class="b st-green">Baseline: Signed-off Copy</span>':'<span class="b st-blue">Baseline: Approved Items</span>'}${draft?`<span class="b st-orange">DRAFT (${esc(miss.join(', '))} missing)</span>`:''}</div>
+    </div>
+    <p class="sm">Generated strictly from approved requirements. Edit, copy, or regenerate below.</p>
+    ${S.promptNote?`<div class="it sm" style="margin-bottom:10px;border-color:${S.promptMeta&&S.promptMeta.fallback?'var(--warn-bd)':'var(--ok-bd)'}">${esc(S.promptNote)}</div>`:''}
+    <textarea style="min-height:360px" aria-label="Build prompt" oninput="S.prompt=this.value">${esc(S.prompt||'')}</textarea>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="p" onclick="regen(false)">${S.prompt?'Regenerate':'Generate'}</button>
+      <button type="button" onclick="regen(true)">Generate with Gemini</button>
+      <button type="button" onclick="copy(S.prompt||'','Prompt copied')">Copy</button>
+    </div>
+  </div>
+  ${sugs.length?`<div class="card" style="border-color:var(--warn-bd)"><h2>Optional AI Suggestions (Not Client-Approved)</h2><p class="sm">Kept strictly separate from approved client facts above.</p><ul>${sugs.map(x=>`<li class="sm">${esc(x)}</li>`).join('')}</ul></div>`:''}
+  <div class="card"><h2>Export build tasks (GitHub / Linear / Notion)</h2><p class="sm">Turn approved requirements and exclusions into developer tickets.</p><div class="row"><button type="button" onclick="copyTasksMd()">Copy Markdown checklist</button><button type="button" onclick="downloadTasks('csv')">Download CSV</button><button type="button" onclick="downloadTasks('json')">Download JSON</button></div></div>
+  ${S.trail?`<div class="card"><h2>Proof trail</h2><p class="sm">Click an instruction. This is not part of the copied prompt. Regenerate after new approvals.</p>${S.trail.map(t=>`<details class="it"><summary>${esc(t.text)}</summary><div class="sm" style="margin-top:6px"><b>Original message:</b> ${esc(t.original)}<br>${t.question?`<b>Question:</b> ${esc(t.question)}<br>`:''}<b>Client’s answer:</b> ${esc(t.answer||'No separate answer')}<br><b>Approved by:</b> ${esc(t.by)} · ${esc(t.at)}</div></details>`).join('')}</div>`:''}`;
+};
+window.regen=ai=>busy(ai?'Building Evidence-Locked prompt with Gemini…':'Building 10-section prompt…',async()=>{
   if(S.prompt&&!confirm('Replace the current prompt, including your edits?'))return;
-  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});if(r.gemini_status)updateAIStatus(r.gemini_status);S.prompt=r.prompt;S.trail=r.trail;S.tasks=r.tasks;S.promptNote=r.note;render();
+  const r=await api('/api/projects/'+pid+'/prompt','POST',{ai});
+  if(r.gemini_status)updateAIStatus(r.gemini_status);
+  if(r.blocked){toast(r.message||'Approve items first');selectView('rm');return;}
+  S.prompt=r.prompt;S.trail=r.trail;S.tasks=r.tasks;S.promptNote=r.note;S.promptMeta={signed_baseline:r.signed_baseline,is_draft:r.is_draft,missing_core:r.missing_core,ai_suggestions:r.ai_suggestions,fallback:r.fallback};render();
 });
 
 window.scopeTab=()=>{

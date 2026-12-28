@@ -622,21 +622,73 @@ def create_app(db=None):
     @app.post('/api/projects/<int:pid>/prompt')
     @owned
     def prompt(p):
-        accepted, disputed = approved(p['id'])
-        text, note, ai_error = checks.build_prompt(p['name'], accepted, disputed), '', None
+        pid = p['id']
+        accepted, disputed = approved(pid)
+        if not accepted:
+            return jsonify(
+                prompt='',
+                blocked=True,
+                redirect='rm',
+                message='No approved requirements yet. Open Approvals and accept requirements first.',
+                note='No approved items yet — visit Approvals first.',
+                trail=[],
+                tasks=[],
+                is_draft=True,
+                missing_core=['Goal', 'Pages', 'Features'],
+                ai_suggestions=[],
+                fallback=False,
+                signed_baseline=False,
+                gemini_status=ai.status(),
+            )
+        last_sign = store.one('SELECT record FROM signoffs WHERE project_id=? AND signed IS NOT NULL ORDER BY signed DESC LIMIT 1', pid)
+        signed_ids = []
+        if last_sign:
+            signed_ids = [l['id'] for l in json.loads(last_sign['record']).get('lines', []) if l.get('ok')]
+        is_draft, missing_core = checks.prompt_draft_status(accepted)
+        base_prompt = checks.build_prompt(p['name'], accepted, disputed, signed_ids=signed_ids)
+        text, note, ai_error, fallback = base_prompt, '', None, False
+        ai_suggestions = []
+        evidence_lock = True
         if body().get('ai') is True and any(i['kind'] == 'requirement' for i in accepted):
             try:
                 if not ai.configured():
                     raise ai.Unavailable('not_configured')
                 ai_limit()
-                text = checks.apply_wording(text, ai.wording(accepted))
-                note = 'AI wording: review before use'
+                gen = ai.generate_dev_prompt(p['name'], accepted, signed_ids=signed_ids, disputed_slots=disputed)
+                if gen['mode'] == 'wording':
+                    text = checks.apply_wording(base_prompt, gen['wording'])
+                    note = 'AI wording: review before use'
+                else:
+                    ok_lock, reason = checks.verify_prompt_evidence_lock(gen['sections'], accepted)
+                    if ok_lock:
+                        text = checks.format_10_section_prompt(p['name'], gen['sections'], base_prompt, accepted)
+                        ai_suggestions = gen.get('optional_suggestions') or []
+                        note = 'Gemini 10-section prompt (Evidence-Lock verified)'
+                    else:
+                        text = base_prompt
+                        fallback = True
+                        evidence_lock = False
+                        note = f'Template fallback (Evidence-Lock rejected AI output: {reason})'
             except (ai.Unavailable, HTTPException) as e:
+                text = base_prompt
+                fallback = True
                 note = 'Rule-based (Gemini unavailable)'
                 ai_error = ai_err_info(e)
-        return jsonify(prompt=text, note=note, trail=trail(p['id'], accepted),
-                       tasks=checks.task_pack(p['name'], accepted, disputed),
-                       ai_error=ai_error, gemini_status=ai.status())
+        return jsonify(
+            prompt=text,
+            blocked=False,
+            note=note,
+            trail=trail(pid, accepted),
+            tasks=checks.task_pack(p['name'], accepted, disputed),
+            is_draft=is_draft,
+            missing_core=missing_core,
+            signed_baseline=bool(signed_ids),
+            ai_suggestions=ai_suggestions,
+            fallback=fallback,
+            evidence_lock=evidence_lock,
+            ai_error=ai_error,
+            gemini_status=ai.status(),
+        )
 
     @app.post('/api/projects/<int:pid>/items/<int:iid>/analyse')
     @owned

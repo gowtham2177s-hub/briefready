@@ -342,6 +342,12 @@ WORDING = (
     'DATA lists approved requirements with ids. Write clear build instructions using ONLY them. Add nothing new. '
     'Return JSON {"goal":[{"text":"","ids":[1]}],"pages":[],"features":[],"design":[],"constraints":[],"acceptance_checks":[]}'
 )
+DEV_PROMPT = (
+    'DATA provides the project name, baseline status, missing items, and approved requirements with #R<id>. '
+    'Write a complete, developer-ready prompt with ALL 10 section keys using ONLY approved facts from DATA (cite each approved requirement as #R<id>). '
+    'Put any unrequested engineering advice strictly in optional_suggestions, NEVER inside the 10 sections. '
+    'Return JSON {"sections":{"overview":"","goal_users":"","pages_features":"","flows_design":"","database_data":"","integrations_tech":"","constraints":"","acceptance":"","testing_open":"","delivery":""},"optional_suggestions":[]}.'
+)
 MEDIA_TRANSCRIBE = (
     'Extract or transcribe all client project requirements and text from this image, audio recording, or PDF verbatim into plain readable English/original text (max 4800 chars). '
     'If it is non-English or mixed-language, include the original words and clear English meaning. Return JSON {"text":"","summary":""}.'
@@ -387,6 +393,47 @@ def wording(accepted):
         return out
 
     return ask(WORDING, data, check)
+
+
+def generate_dev_prompt(name, accepted, signed_ids=(), disputed_slots=()):
+    """Ask Gemini for a 10-section developer prompt; accepts legacy wording schema cleanly too."""
+    reqs = [
+        {
+            'id': i['id'],
+            'rid': f'R{i["id"]}',
+            'slot': checks.SLOT_NAMES[i['slot']],
+            'label': i['label'],
+            'excluded': 'Excluded' in i['flags'],
+            'conditional': 'Conditional' in i['flags'],
+            'signed_off': i['id'] in set(signed_ids or ()),
+        }
+        for i in accepted if i['kind'] == 'requirement'
+    ]
+    is_draft, missing_core = checks.prompt_draft_status(accepted)
+    data = {
+        'project': name,
+        'is_draft': is_draft,
+        'missing_core': missing_core,
+        'signed_off_baseline': bool(signed_ids),
+        'disputed': [checks.SLOT_NAMES[s] for s in sorted(disputed_slots or ())],
+        'approved_requirements': reqs,
+    }
+
+    def check(d):
+        if not isinstance(d, dict):
+            raise ValueError('bad prompt response')
+        if any(k in d for k in checks.SECTIONS):
+            out = checks.check_wording(d, accepted)
+            if not any(out.values()):
+                raise ValueError('no usable wording')
+            return {'mode': 'wording', 'wording': out, 'optional_suggestions': []}
+        sec = d.get('sections') if isinstance(d.get('sections'), dict) else d
+        if not any(k in sec for k, _ in checks.PROMPT_SECTIONS_10):
+            raise ValueError('missing prompt sections')
+        sugs = [checks.clean(s, 240) for s in (d.get('optional_suggestions') or [])[:8] if isinstance(s, str) and checks.clean(s, 240)]
+        return {'mode': 'sections10', 'sections': sec, 'optional_suggestions': sugs}
+
+    return ask(DEV_PROMPT, data, check)
 
 
 def transcribe_media(mime_type, raw_bytes):
