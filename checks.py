@@ -287,6 +287,8 @@ def format_10_section_prompt(name, sections_dict, base_prompt, accepted):
     is_draft, missing_core = prompt_draft_status(accepted)
     draft_tag = f' [DRAFT — missing: {", ".join(missing_core)}]' if is_draft else ''
     guess_part = base_prompt.split('## DO NOT GUESS', 1)[1] if '## DO NOT GUESS' in base_prompt else '\n- Confirm open items before building'
+    if '\n## 10.' in guess_part:
+        guess_part = guess_part.split('\n## 10.', 1)[0]
     blocks = [f'# Build prompt: {name}{draft_tag}\nRole: Senior Full-Stack Developer. Verified Evidence-Locked prompt.']
     for key, title in PROMPT_SECTIONS_10:
         text = clean(sections_dict.get(key), 4000)
