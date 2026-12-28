@@ -200,6 +200,8 @@ def create_app(db=None):
         if last_signed:
             last_signed_ts = last_signed['signed'] or 0
             agreed_at_signoff = {l['id']: l['text'] for l in json.loads(last_signed['record']).get('lines', []) if l.get('id')}
+        st_obj = json.loads(p['state'] or '{}')
+        slot_priorities = st_obj.get('slot_priorities') if isinstance(st_obj.get('slot_priorities'), dict) else {}
         def shape(i):
             a = sources.get(i['answer_id'], {})
             rid = f'R{i["id"]}'
@@ -246,9 +248,13 @@ def create_app(db=None):
                     changed_after_signoff = agreed_at_signoff.get(i['id']) != checks.line_text(i)
                 elif i['status'] == 'pending' and (i.get('created') or 0) > last_signed_ts:
                     changed_after_signoff = True
+            item_prio = i.get('priority')
+            if item_prio not in ('P1', 'P2', 'P3'):
+                sp = slot_priorities.get(str(i['slot']))
+                item_prio = sp if sp in ('P1', 'P2', 'P3') else checks.PRIORITY_SLOTS.get(i['slot'], 'P3')
             return {'id': i['id'], 'rid': rid, 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'],
                     'label': clean_lbl, 'value_display': val_disp, 'changed_after_signoff': changed_after_signoff,
-                    'priority': checks.PRIORITY_SLOTS.get(i['slot'], 'P3'),
+                    'priority': item_prio,
                     'question_label': i.get('question') or a.get('question') or checks.RULE_QUESTIONS.get(i['slot'], ''),
                     'original': i['original'], 'quote': i['quote'], 'flags': i['flags'], 'question': i['question'],
                     'src': i['source'], 'origin_type': otype, 'status': i['status'], 'status_color': status_color,
@@ -272,7 +278,6 @@ def create_app(db=None):
         links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
                   'count': len(json.loads(l['questions']))}
                  for l in store.all('SELECT * FROM client_links WHERE project_id=? ORDER BY id DESC', pid)]
-        st_obj = json.loads(p['state'] or '{}')
         alerts = checks.feasibility(accepted, st_obj.get('est'))
         crs = [{'id': c['id'], 'title': c['title'], 'message': c['message'], 'items': json.loads(c['items_json']),
                 'delta_hours': c['delta_hours'], 'delta_cost': c['delta_cost'], 'currency': c['currency'],
@@ -447,10 +452,14 @@ def create_app(db=None):
         s, v = d.get('state'), d.get('version')
         if not isinstance(s, dict) or type(v) is not int:
             abort(400, 'state and version required')
+        old_state = json.loads(p['state'] or '{}')
         keep = {k: s[k] for k in ('edits', 'qs', 'iv', 'ticks', 'prompt', 'est') if k in s}
         for k in ('edits', 'qs', 'iv', 'ticks', 'est'):
             if k in keep and not isinstance(keep[k], dict):
                 abort(400, 'Bad state.')
+        for sk in ('smart_qs', 'slot_priorities'):
+            if sk in old_state:
+                keep[sk] = old_state[sk]
         if 'iv' in keep:
             iv = keep['iv']
             if not isinstance(iv.get('order', []), list) or not isinstance(iv.get('ans', {}), dict):
@@ -587,7 +596,7 @@ def create_app(db=None):
                         question=item['question'], source=item['source'], engine=item['engine'], status='pending',
                         created=time.time(), origin_type=item.get('origin_type') or 'client_message',
                         contributor=item.get('contributor') or '', linked_sources=json.dumps(item.get('linked_sources') or []),
-                        revision=(item.get('revision') or 1) + 1, supersedes_id=iid,
+                        revision=(item.get('revision') or 1) + 1, supersedes_id=iid, priority=item.get('priority'),
                         note='Material edit awaiting reapproval'
                     )
                     store.log(pid, 'Edited revision queued for reapproval', item['label'], label, f'R{new_id}', item['source'], 'Awaiting reapproval')
@@ -906,12 +915,26 @@ def create_app(db=None):
     @app.post('/api/projects/<int:pid>/questions-batch')
     @owned
     def questions_batch(p):
+        d = body()
         pid = p['id']
+        refresh = bool(d.get('refresh'))
+        auto = bool(d.get('auto'))
         items = store.items(pid, 'accepted', 'pending')
         accepted = [i for i in items if i['status'] == 'accepted']
         asked = [a['question'] for a in store.all("SELECT question FROM answers WHERE project_id=? AND question!=''", pid)]
         answered = [a['text'] for a in store.all("SELECT text FROM answers WHERE project_id=? AND kind!='message'", pid)]
         not_needed = json.loads(p.get('not_needed_slots') or '[]')
+        st_obj = json.loads(p['state'] or '{}')
+        saved_sq = st_obj.get('smart_qs') if isinstance(st_obj.get('smart_qs'), dict) else None
+        has_saved = bool(saved_sq and isinstance(saved_sq.get('questions'), list) and saved_sq['questions'])
+        if auto and not refresh and has_saved:
+            return jsonify({
+                'questions': saved_sq['questions'],
+                'mode': saved_sq.get('mode', 'gemini'),
+                'kept_existing': True,
+                'ai_error': None,
+                'gemini_status': ai.status(),
+            })
         msg = message_of(pid)
         context = {
             'project': p['name'],
@@ -922,7 +945,8 @@ def create_app(db=None):
             'already_answered': asked + answered,
         }
         raw_qs, gemini_ok, ai_error = [], False, None
-        if ai.configured():
+        should_call_ai = ai.configured() and (refresh or not auto or ai.status().get('connected'))
+        if should_call_ai:
             try:
                 ai_limit()
                 raw_qs = ai.questions_batch(context)
@@ -930,10 +954,61 @@ def create_app(db=None):
             except (ai.Unavailable, HTTPException) as e:
                 raw_qs, gemini_ok = [], False
                 ai_error = ai_err_info(e)
-        res = checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=8, not_needed=not_needed)
+        if not gemini_ok and has_saved and refresh:
+            return jsonify({
+                'questions': saved_sq['questions'],
+                'mode': saved_sq.get('mode', 'gemini'),
+                'kept_existing': True,
+                'ai_error': ai_error or {'code': 'not_configured', 'message': 'Gemini unavailable right now — kept saved questions.'},
+                'gemini_status': ai.status(),
+            })
+        slot_priorities = st_obj.get('slot_priorities') if isinstance(st_obj.get('slot_priorities'), dict) else {}
+        res = checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=8,
+                                      not_needed=not_needed, priority_overrides=slot_priorities)
+        if gemini_ok:
+            st_obj['smart_qs'] = {'questions': res['questions'], 'mode': res['mode'], 'saved_at': stamp()}
+            store.run('UPDATE projects SET state=? WHERE id=?', json.dumps(st_obj), pid)
+        res['kept_existing'] = False
         res['ai_error'] = ai_error
         res['gemini_status'] = ai.status()
         return jsonify(res)
+
+    @app.post('/api/projects/<int:pid>/priority')
+    @owned
+    def set_priority(p):
+        d, pid = body(), p['id']
+        prio = d.get('priority')
+        if prio not in ('P1', 'P2', 'P3'):
+            abort(400, 'Priority must be P1, P2, or P3.')
+        item_id = d.get('item_id')
+        slot = d.get('slot')
+        if item_id is not None:
+            if type(item_id) is not int:
+                abort(400, 'Invalid requirement ID.')
+            item = next((i for i in store.items(pid, 'accepted', 'pending') if i['id'] == item_id), None)
+            if not item:
+                abort(404, 'Requirement not found.')
+            old_prio = item.get('priority') if item.get('priority') in ('P1', 'P2', 'P3') else checks.PRIORITY_SLOTS.get(item['slot'], 'P3')
+            store.run('UPDATE queue_items SET priority=? WHERE id=? AND project_id=?', prio, item_id, pid)
+            store.log(pid, 'Priority changed', old_prio, prio, f'R{item_id}', 'Requirements', 'Priority updated')
+        elif slot is not None:
+            if type(slot) is not int or not 0 <= slot <= 15:
+                abort(400, 'Invalid requirement slot.')
+            st_obj = json.loads(p['state'] or '{}')
+            sp = st_obj.get('slot_priorities') if isinstance(st_obj.get('slot_priorities'), dict) else {}
+            old_prio = sp.get(str(slot)) if sp.get(str(slot)) in ('P1', 'P2', 'P3') else checks.PRIORITY_SLOTS.get(slot, 'P3')
+            sp[str(slot)] = prio
+            st_obj['slot_priorities'] = sp
+            sq = st_obj.get('smart_qs')
+            if isinstance(sq, dict) and isinstance(sq.get('questions'), list):
+                for q in sq['questions']:
+                    if isinstance(q, dict) and q.get('slot') == slot:
+                        q['priority'] = prio
+            store.run('UPDATE projects SET state=? WHERE id=?', json.dumps(st_obj), pid)
+            store.log(pid, 'Priority changed', old_prio, prio, f'S{slot}', 'Requirements', 'Priority updated')
+        else:
+            abort(400, 'item_id or slot is required.')
+        return jsonify(ok=True, project=view(pid))
 
     @app.post('/api/projects/<int:pid>/questions/not-needed')
     @owned

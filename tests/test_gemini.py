@@ -49,7 +49,7 @@ class GeminiIntegrationTests(Base):
                 (http_err(403, 'API key not valid'), 'invalid_key', 1),
                 (http_err(404, 'models/bad-model is not found'), 'invalid_model', 1),
                 (http_err(429, 'Quota exceeded'), 'quota_exceeded', 2),
-                (TimeoutError('timed out'), 'timeout', 2),
+                (TimeoutError('timed out'), 'timeout', 1),
                 (http_err(503, 'Service unavailable'), 'server_error', 2),
                 (json.JSONDecodeError('bad', '{', 0), 'invalid_response', 2),
             ]

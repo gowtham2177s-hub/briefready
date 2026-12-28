@@ -27,21 +27,33 @@ function flush(){
 const later=()=>{clearTimeout(timer);timer=setTimeout(flush,800)};
 document.addEventListener('input',()=>S&&later());document.addEventListener('focusout',()=>S&&later());
 
+function clearProjectLinkStorage(targetPid){
+  try{
+    if(targetPid!=null)sessionStorage.removeItem('br_link_'+targetPid);
+    else Object.keys(sessionStorage).filter(k=>k.startsWith('br_link_')).forEach(k=>sessionStorage.removeItem(k));
+  }catch(e){}
+}
 const asItem=i=>({...i,id:i.key+'@'+i.id,qid:i.id,ai:i.engine==='gemini',ver:[{v:1,quote:i.quote}],
   intent:['Suggestion','Possibility','Question','Preference'].find(f=>i.flags.includes(f))||'Explicit'});
 function load(p,tab){
   const keep=S&&pid===p.id?S:{};
+  if(pid&&pid!==p.id)clearProjectLinkStorage(pid);
   if(pid!==p.id){UI.rpOpen=false;UI.userClosedBrief=false;}
   pid=p.id;ver=p.version;
   const st=p.state||{},acc=p.accepted.map(asItem);
+  let rememberedLink=keep.linkUrl||'';
+  if(!rememberedLink){try{rememberedLink=sessionStorage.getItem('br_link_'+p.id)||'';}catch(e){}}
+  if(rememberedLink&&Array.isArray(p.links)&&p.links.length&&!p.links.some(l=>!l.revoked&&!l.expired)){rememberedLink='';clearProjectLinkStorage(p.id);}
+  const persistedSq=(st.smart_qs&&Array.isArray(st.smart_qs.questions)&&st.smart_qs.questions.length)?st.smart_qs:null;
+  const keepSq=(keep.smartQs&&keep.smartQs.mode!=='rules')?keep.smartQs:null;
   S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,
-    notNeeded:p.not_needed||[],
+    notNeeded:p.not_needed||[],slotPriorities:st.slot_priorities||{},
     alerts:keep.deepAlerts||p.alerts||[],change_requests:p.change_requests||[],
     trail:keep.trail,tasks:keep.tasks,signUrl:keep.signUrl,crUrl:keep.crUrl,readings:keep.readings||{},scopeCheck:keep.scopeCheck,
-    smartQs:keep.smartQs||null,smartQsSig:keep.smartQsSig||'',smartQsLoading:false,
+    smartQs:persistedSq||keepSq||keep.smartQs||null,smartQsSig:keep.smartQsSig||'',smartQsLoading:false,qNotice:keep.qNotice||'',
     edits:keep.edits||st.edits||{},qs:keep.qs||st.qs||{},iv:keep.iv||st.iv,ticks:keep.ticks||st.ticks||{},
     est:keep.est!==undefined?keep.est:st.est,
-    prompt:keep.prompt!==undefined?keep.prompt:st.prompt,promptNote:keep.promptNote,note:keep.note,linkUrl:keep.linkUrl,suggested:keep.suggested,
+    prompt:keep.prompt!==undefined?keep.prompt:st.prompt,promptNote:keep.promptNote,note:keep.note,linkUrl:rememberedLink,suggested:keep.suggested,
     items:acc.filter(i=>i.kind!=='missing'),gaps:acc.filter(i=>i.kind==='missing'),pending:[],tab:tab||keep.tab||'req'};
   if(!keep.items)saved=local();
   const slotState=slots();
@@ -102,9 +114,50 @@ const STATUS_INFO={
   red:{cls:'st-red',label:'Needs Answer / Unclear'}
 };
 
+const RULE_SUGGESTIONS_JS={
+  0:['Business / Brochure Website','Web Application / Dashboard','E-commerce Store','Mobile App'],
+  1:['Generate leads and enquiries','Showcase work / information','Sell products or take bookings','Manage internal users & data'],
+  2:['Local retail customers','Business / B2B clients','Students / learners','General public visitors'],
+  3:['Home, About, Contact','Home, About, Services, Contact','Home, Catalog, Detail, Contact','Home, Dashboard, Profile, Settings'],
+  4:['Contact form & enquiry alerts','Online ordering & checkout','Booking / appointment calendar','Search, filters & admin panel'],
+  5:['Clean minimal light theme','Modern dark sleek style','Bold & colourful showcase','Classic corporate layout'],
+  6:['Client will supply logo & brand colours','Minimal logo & palette needed','Match existing social pages'],
+  7:['Client will provide all text','Developer drafts copy, client reviews','Reuse content from old site'],
+  8:['Client will provide photos/videos','Use clean stock photos temporarily','Developer handles graphics & icons'],
+  9:['Public visitors + single admin','Customers + staff roles','Guests only (no user accounts)'],
+  10:['No login needed (public site)','Email & password sign-in','Admin-only login'],
+  11:['None needed in v1','Email notifications only','Payment gateway + maps'],
+  12:['No preference (developer recommends)','Python / Flask + SQLite','Static HTML/CSS/JS'],
+  13:['Under ₹25,000','₹25,000 – ₹75,000','₹75,000 – ₹2,00,000','Flexible based on scope'],
+  14:['Within 2 weeks','Within 1 month','Specific calendar date (YYYY-MM-DD)'],
+  15:['Client provides domain & approvals','Developer deploys, client tests','Shared ownership']
+};
+function instantRuleQuestions(){
+  const nn=new Set(S&&S.notNeeded||[]);
+  const unclear=new Set((S&&S.items||[]).filter(i=>i.kind!=='requirement').map(i=>i.slot));
+  const settled=new Set((S&&S.items||[]).filter(i=>i.kind==='requirement'&&!unclear.has(i.slot)&&!(i.slot===14&&needsExactDateJs(i))).map(i=>i.slot));
+  const order=[1,3,4,13,14,0,5,7,8,9,10,11,15,2,6,12],out=[];
+  for(const slot of order){
+    if(out.length>=8)break;
+    if(nn.has(slot)||settled.has(slot))continue;
+    let q=Q_LABEL[slot]||('Clarify '+(slot===0?'Project Type':SL[slot-1]));
+    if(slot===14){
+      const relItem=(S&&S.items||[]).find(i=>i.slot===14&&i.kind==='requirement'&&needsExactDateJs(i));
+      if(relItem)q='What is the exact target launch date (YYYY-MM-DD) instead of “'+String(relItem.quote||relItem.label).slice(0,50)+'”?';
+    }
+    const prio=(S&&S.slotPriorities&&S.slotPriorities[String(slot)])||PRIO_MAP[slot]||'P3';
+    out.push({question:q,slot,category:slot===0?'Project Type':(SL[slot-1]||'Project'),priority:prio,why:WHY_SLOT[slot]||'',suggestions:RULE_SUGGESTIONS_JS[slot]||[],source_mode:'Rule Mode'});
+  }
+  return{questions:out,mode:'rules'};
+}
 function ensureSmartQsLoaded(){
   if(!S||!pid)return;
   const sig=S.items.map(i=>i.id+':'+i.label).join('|')+'|'+S.pending.length+'|'+(S.notNeeded||[]).join(',');
+  if(S.smartQs&&(S.smartQs.mode==='gemini'||S.smartQs.mode==='hybrid'))return;
+  if(!geminiStatus||!geminiStatus.connected){
+    if(!S.smartQs||S.smartQsSig!==sig){S.smartQsSig=sig;S.smartQs=instantRuleQuestions();}
+    return;
+  }
   if(!S.smartQsLoading&&S.smartQsSig!==sig){
     S.smartQsSig=sig;
     S.smartQsLoading=true;
@@ -126,7 +179,7 @@ window.reqTab=()=>{
     const col=(i.kind!=='requirement'||(i.clash&&i.clash.length))?'red':(i.status_color||(i.origin_type==='developer_entry'?'purple':i.origin_type==='client_answer'?'blue':'green'));
     const stInfo=col==='red'&&((i.clash&&i.clash.length)||i.kind==='contradiction')?{cls:'st-red',label:'Conflict — Needs Review'}:col==='red'?{cls:'st-red',label:'Unclear — Needs Clarification'}:(STATUS_INFO[col]||STATUS_INFO.green);
     rows.push({
-      prio:i.priority||PRIO_MAP[i.slot]||'P3',
+      prio:i.priority||(S.slotPriorities&&S.slotPriorities[String(i.slot)])||PRIO_MAP[i.slot]||'P3',
       name:reqNameOf(i),
       qLabel:i.question_label||Q_LABEL[i.slot]||'Project requirement',
       value:i.value_display||normVal(i.label),
@@ -140,7 +193,7 @@ window.reqTab=()=>{
     const r=p.r;
     coveredSlots.add(r.slot);
     rows.push({
-      prio:r.priority||PRIO_MAP[r.slot]||'P3',
+      prio:r.priority||(S.slotPriorities&&S.slotPriorities[String(r.slot)])||PRIO_MAP[r.slot]||'P3',
       name:reqNameOf(r),
       qLabel:r.question_label||Q_LABEL[r.slot]||'Pending proposal',
       value:r.value_display||normVal(r.label),
@@ -153,7 +206,7 @@ window.reqTab=()=>{
   });
   RL.filter(s=>(s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length))&&!coveredSlots.has(s.n)&&!nn.has(s.n)).forEach(s=>{
     rows.push({
-      prio:PRIO_MAP[s.n]||'P3',
+      prio:(S.slotPriorities&&S.slotPriorities[String(s.n)])||PRIO_MAP[s.n]||'P3',
       name:s.name,
       qLabel:Q_LABEL[s.n]||'Open question',
       value:'—',
@@ -166,8 +219,13 @@ window.reqTab=()=>{
   const confCount=S.items.filter(i=>i.cls==='C'&&!(i.clash&&i.clash.length)).length;
   const waitCount=S.pending.length;
   const needCount=rows.filter(r=>r.st.cls==='st-red').length;
+  const prioCtrl=(prio,itemId,slot)=>{
+    const arg=itemId!=null?`${itemId},null`:`null,${slot}`;
+    return`<div class="row" style="margin-top:8px"><label class="sm" style="display:flex;align-items:center;gap:8px"><b>Priority:</b> <select aria-label="Change requirement priority" onchange="setReqPriority(${arg},this.value)"><option value="P1" ${prio==='P1'?'selected':''}>P1 — Must Have</option><option value="P2" ${prio==='P2'?'selected':''}>P2 — Important</option><option value="P3" ${prio==='P3'?'selected':''}>P3 — Nice to Have</option></select></label></div>`;
+  };
   const renderRow=r=>{
     const i=r.item,m=r.missingSlot;
+    const prioCls=r.prio==='P1'?'X':r.prio==='P2'?'U':'M';
     let body='';
     if(i){
       const linked=(i.linked_sources&&i.linked_sources.length)?`<div class="sm" style="margin-top:6px"><b>Linked sources (${i.linked_sources.length}):</b>`+i.linked_sources.map(ls=>`<div>• ${esc(srcLabel(ls.source))}${ls.contributor?' ('+esc(ls.contributor)+')':''}: “${esc(ls.quote)}” · ${esc(ls.created||'')}</div>`).join('')+'</div>':'';
@@ -178,18 +236,19 @@ window.reqTab=()=>{
         ${i.original?`<div class="sm" style="margin-top:4px"><b>Original value:</b> ${esc(i.original)}</div>`:''}
         <div class="sm" style="margin-top:6px"><b>Contributor:</b> ${esc(i.contributor||'Client')} · <b>Captured:</b> ${esc(i.created_at||'—')}</div>
         <div class="sm"><b>Approver:</b> ${esc(i.approver||'Waiting for approval')} · <b>Approved date:</b> ${esc(i.decided_at||'Pending')} · <b>Revision:</b> v${i.revision||1}${i.reapproval_pending?' (Edited revision pending in Approvals)':''}</div>
+        ${prioCtrl(r.prio,i.qid,null)}
         ${linked}${revs}
         <div class="req-hist"><div class="sm" style="font-weight:700;margin-bottom:4px">Approval history</div>${itemHist.length?itemHist.map(hh=>`<div class="sm">• ${esc(hh.t)}: <b>${esc(hh.type)}</b>${hh.prev&&hh.prev!=='—'?` — ${esc(hh.prev)} → ${esc(hh.next)}`:''} (${esc(srcLabel(hh.src))})</div>`).join(''):`<div class="sm">• ${esc(i.status==='pending'?'Queued for approval':'Confirmed in project')} (${esc(i.created_at||'—')})</div>`}</div>
       </div>`;
     }else if(m){
-      body=`<div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(WHY_SLOT[m.n]||'Needed to complete the project scope.')}</div><div class="sm" style="margin-top:4px"><b>Status:</b> Not yet answered — answer in the Questions tab.</div></div>`;
+      body=`<div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(WHY_SLOT[m.n]||'Needed to complete the project scope.')}</div><div class="sm" style="margin-top:4px"><b>Status:</b> Not yet answered — answer in the Questions tab.</div>${prioCtrl(r.prio,null,m.n)}</div>`;
     }
-    return`<details class="it req-card"><summary><div class="req-row-sum"><div><b>${esc(r.name)}</b><div class="sm">${esc(r.qLabel)}</div></div><div><b>${esc(r.value)}</b></div><div class="sm">${esc(r.src)}</div><div><span class="b M">${r.prio}</span></div><div><span class="b ${r.st.cls}">${esc(r.st.label)}</span>${i&&i.changed_after_signoff?'<span class="b U">Changed after sign-off</span>':''}</div></div></summary>${body}</details>`;
+    return`<details class="it req-card"><summary><div class="req-row-sum"><div class="req-name-cell"><b>${esc(r.name)}</b><div class="sm">${esc(r.qLabel)}</div></div><div class="req-val-cell"><b>${esc(r.value)}</b></div><div class="sm req-src-cell">${esc(r.src)}</div><div class="req-prio-cell"><span class="b ${prioCls} prio-badge">${esc(r.prio)}</span></div><div class="req-status-cell"><span class="b ${r.st.cls}">${esc(r.st.label)}</span>${i&&i.changed_after_signoff?'<span class="b U">Changed after sign-off</span>':''}</div></div></summary>${body}</details>`;
   };
-  const renderGroup=(title,prio,collapsed)=>{
+  const renderGroup=(title,desc,prio,collapsed)=>{
     const list=rows.filter(r=>r.prio===prio).sort((a,b)=>a.sortSlot-b.sortSlot);
-    if(!list.length)return'';
-    return`<details class="req-group" ${collapsed?'':'open'}><summary>${title} (${list.length})</summary>${list.map(renderRow).join('')}</details>`;
+    const emptyNote=`<div class="it sm" style="margin-bottom:8px">No requirements in ${esc(title)} yet.</div>`;
+    return`<details class="req-group" ${collapsed?'':'open'}><summary>${esc(title)} (${list.length}) <span class="req-group-desc">${esc(desc)}</span></summary>${list.length?list.map(renderRow).join(''):emptyNote}</details>`;
   };
   const actionBtn=waitCount>0
     ?`<button type="button" class="p" onclick="selectView('rm')">Review items</button>`
@@ -200,29 +259,40 @@ window.reqTab=()=>{
     <div class="req-counter c-orange"><span class="sm">Waiting for approval</span><strong>${waitCount}</strong></div>
     <div class="req-counter c-red"><span class="sm">Need answer</span><strong>${needCount}</strong></div>
   </div>
-  ${renderGroup('P1 — Must Have','P1',false)}${renderGroup('P2 — Important','P2',false)}${renderGroup('P3 — Optional','P3',true)}`;
+  ${renderGroup('P1 — Must Have','Critical for launch','P1',false)}${renderGroup('P2 — Important','Important for the project','P2',false)}${renderGroup('P3 — Nice to Have','Optional, may be useful in future','P3',false)}`;
 };
+window.setReqPriority=(itemId,slot,priority)=>busy('Saving priority…',async()=>{
+  const payload=itemId!=null?{item_id:Number(itemId),priority}:{slot:Number(slot),priority};
+  const r=await api('/api/projects/'+pid+'/priority','POST',payload);
+  load(r.project,'req');
+  toast('Priority updated to '+priority);
+});
 
+function visibleSmartQuestions(){
+  const nnSet=new Set((S&&S.notNeeded)||[]);
+  return((S&&S.smartQs&&S.smartQs.questions)||[]).filter(q=>!nnSet.has(q.slot));
+}
 window.questionsTab=()=>{
   ensureSmartQsLoaded();
   const sq=S.smartQs;
-  const qs=(sq&&sq.questions)||[];
   const nn=S.notNeeded||[];
-  const modeLabel=sq?(sq.mode==='gemini'?'Gemini Mode':sq.mode==='hybrid'?'Gemini + Basic Mode':'Basic Mode'):'Loading…';
+  const qs=visibleSmartQuestions();
+  const modeLabel=sq?(sq.mode==='gemini'?'Gemini Mode':sq.mode==='hybrid'?'Gemini + Basic Mode':'Basic Mode'):'Basic Mode';
   const modeCls=(sq&&(sq.mode==='gemini'||sq.mode==='hybrid'))?'C':'U';
   const linkCard=`<div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between">
       <div><b>Create client link</b><div class="sm">Select questions below to let the client answer without an account. Answers go to Approvals.</div></div>
-      <div class="row"><label class="sm">Expires <select id="qDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button type="button" class="p" onclick="makeLinkFromQuestions()">Create client link</button></div>
+      <div class="row"><label class="sm">Expires <select id="qDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button type="button" id="makeLinkBtn" class="p" onclick="makeLinkFromQuestions()">Create client link</button></div>
     </div>
-    ${S.linkUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Shareable link (shown once):</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
+    ${S.linkUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Shareable link:</b><div style="margin:4px 0;word-break:break-all"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" class="p" onclick="window.open(S.linkUrl,'_blank','noopener')">Open</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
     ${S.links&&S.links.length?`<div style="margin-top:10px"><div class="sm" style="font-weight:700;margin-bottom:4px">Client link status</div>${S.links.map(l=>`<div class="it sm" style="margin-bottom:6px">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button type="button" onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')}</div>`:''}
   </div>`;
   const qCards=qs.length?qs.map((q,idx)=>{
     const sugs=(q.suggestions&&q.suggestions.length)?`<div class="sug-row">${q.suggestions.map((sg,si)=>`<button type="button" class="sug-chip" onclick="pickQuestionSuggestion(${idx},${si})">${esc(sg)}</button>`).join('')}</div>`:'';
+    const qp=(S.slotPriorities&&S.slotPriorities[String(q.slot)])||q.priority||'P3';
     return`<div class="it" data-qslot="${q.slot}">
       <div class="row" style="justify-content:space-between">
-        <div>${bg(q.priority==='P1'?'X':q.priority==='P2'?'U':'M',q.priority)}<span class="b M">${esc(q.category)}</span><span class="sm">${esc(q.source_mode||'Basic Mode')}</span></div>
+        <div class="row" style="gap:6px"><span class="b ${qp==='P1'?'X':qp==='P2'?'U':'M'} prio-badge">${esc(qp)}</span><span class="b M">${esc(q.category)}</span><span class="sm">${esc(q.source_mode||'Basic Mode')}</span></div>
         <div class="row"><label class="ck" style="margin:0"><input type="checkbox" class="qlcb" data-n="${q.slot}" data-qidx="${idx}" checked><span>Include in link</span></label><button type="button" onclick="markNotNeeded(${q.slot},true)">Not needed</button></div>
       </div>
       <div style="font-weight:650;margin-top:6px">${esc(q.question)}</div>
@@ -230,8 +300,8 @@ window.questionsTab=()=>{
       ${sugs}
       <div class="row" style="margin-top:8px">
         <select id="qRole_${idx}" aria-label="Entry source" style="width:auto">
-          <option value="client_answer">Client answer (Blue)</option>
-          <option value="developer_entry">Developer entry (Purple)</option>
+          <option value="client_answer">Client answer</option>
+          <option value="developer_entry">Developer entry</option>
         </select>
         <input id="qAns_${idx}" placeholder="Type answer or click a suggestion above…" aria-label="Answer question" onkeydown="if(event.keyCode===13){event.preventDefault();submitQuestionAnswer(${idx});}">
         <button type="button" class="p" onclick="submitQuestionAnswer(${idx})">Save to Approvals</button>
@@ -239,16 +309,47 @@ window.questionsTab=()=>{
     </div>`;
   }).join(''):`<div class="card"><p class="sm" style="margin:0">${sq?'No unanswered relevant questions remain.':'Generating context-aware questions…'}</p></div>`;
   const nnCard=nn.length?`<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:650">Not needed (${nn.length}) — click to restore</summary><div style="margin-top:10px">${nn.map(s=>`<div class="it sm" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><div><b>${esc(s===0?'Project Type':(SL[s-1]||('Requirement #'+s)))}</b><div class="sm">${esc(Q_LABEL[s]||'')}</div></div><button type="button" onclick="markNotNeeded(${s},false)">Restore</button></div>`).join('')}</div></details>`:'';
-  return`<div class="view-head"><div><h2>Questions</h2><p>The only place to answer open questions. Every answer goes to Approvals — nothing is auto-approved.</p></div><div class="row"><span class="b ${modeCls}">${esc(modeLabel)}</span><button type="button" onclick="loadSmartQuestions(true)">Refresh questions</button></div></div>${linkCard}${qCards}${nnCard}`;
+  const noticeHtml=S.qNotice?`<div class="it sm" style="border-color:var(--warn-bd);margin-bottom:12px">${esc(S.qNotice)}</div>`:'';
+  return`<div class="view-head"><div><h2>Questions</h2><p>The only place to answer open questions. Every answer goes to Approvals — nothing is auto-approved.</p></div><div class="row"><span class="b ${modeCls}">${esc(modeLabel)}</span><button type="button" onclick="loadSmartQuestions(true)">Refresh questions</button></div></div>${noticeHtml}${linkCard}${qCards}${nnCard}`;
+};
+
+let creatingLink=false;
+window.makeLinkFromQuestions=()=>{
+  if(creatingLink||working)return;
+  const boxes=[...document.querySelectorAll('.qlcb:checked')];
+  const qs=visibleSmartQuestions();
+  const chosen=boxes.map(x=>{
+    const idx=x.dataset.qidx;
+    if(idx!==undefined&&qs[Number(idx)])return{slot:qs[Number(idx)].slot,text:qs[Number(idx)].question};
+    const q=qlist().find(qq=>qq.n==x.dataset.n);
+    return q?{slot:q.n,text:qt(q)}:null;
+  }).filter(Boolean);
+  if(!chosen.length)return toast('Select at least one question first');
+  const days=Number(($('#qDays')||{value:7}).value)||7;
+  creatingLink=true;
+  if($('#makeLinkBtn'))$('#makeLinkBtn').disabled=true;
+  busy('Creating client link…',async()=>{
+    try{
+      const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});
+      const url=location.origin+r.path;
+      S.linkUrl=url;
+      try{sessionStorage.setItem('br_link_'+pid,url);}catch(e){}
+      load(r.project,'q');
+      toast('Client link created — copy or open below');
+    }finally{
+      creatingLink=false;
+      if($('#makeLinkBtn'))$('#makeLinkBtn').disabled=false;
+    }
+  });
 };
 
 window.pickQuestionSuggestion=(idx,si)=>{
-  const q=S&&S.smartQs&&S.smartQs.questions&&S.smartQs.questions[idx];
+  const q=visibleSmartQuestions()[idx];
   const inp=$('#qAns_'+idx);
   if(q&&q.suggestions&&q.suggestions[si]&&inp){inp.value=q.suggestions[si];inp.focus();}
 };
 window.submitQuestionAnswer=idx=>{
-  const q=S&&S.smartQs&&S.smartQs.questions&&S.smartQs.questions[idx];
+  const q=visibleSmartQuestions()[idx];
   const inp=$('#qAns_'+idx),roleEl=$('#qRole_'+idx);
   const val=(inp&&inp.value||'').trim();
   if(!q||!val)return toast('Enter or pick an answer first');
@@ -269,10 +370,31 @@ window.markNotNeeded=(slot,flag)=>busy(flag?'Moving to Not needed…':'Restoring
 window.loadSmartQuestions=force=>{
   const run=async()=>{
     if(!pid||!S)return;
-    const r=await fetch('/api/projects/'+pid+'/questions-batch',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'}).then(res=>res.ok?res.json():null).catch(()=>null);
-    if(S){S.smartQsLoading=false;if(r){if(r.gemini_status)updateAIStatus(r.gemini_status);S.smartQs=r;render();}}
+    const r=await fetch('/api/projects/'+pid+'/questions-batch',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({refresh:Boolean(force),auto:!force})}).then(res=>res.ok?res.json():null).catch(()=>null);
+    if(S){
+      S.smartQsLoading=false;
+      if(!r){
+        if(force){S.qNotice='Could not refresh questions right now — kept current questions.';toast(S.qNotice);render();}
+        return;
+      }
+      if(r.gemini_status)updateAIStatus(r.gemini_status);
+      if(r.ai_error&&r.kept_existing){
+        S.qNotice=r.ai_error.message||'Gemini refresh failed — kept your saved questions.';
+        toast(S.qNotice);
+        render();
+        return;
+      }
+      if(r.ai_error&&force){
+        S.qNotice=r.ai_error.message||'Gemini unavailable — using built-in questions.';
+        toast(S.qNotice);
+      }else{
+        S.qNotice='';
+      }
+      S.smartQs={questions:r.questions,mode:r.mode};
+      render();
+    }
   };
-  if(force)return busy('Generating project questions…',run);
+  if(force)return busy('Refreshing questions with Gemini…',run);
   return run();
 };
 window.runSanity=()=>busy('Checking cross-requirement logic…',async()=>{
@@ -447,7 +569,7 @@ window.copyReminder=kind=>{
   copy(txt,'Reminder copied');
 };
 window.linkTab=()=>signCard();
-window.revoke=id=>{if(confirm('Revoke this link? The client can no longer use it.'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/links/'+id,'DELETE');S.linkUrl='';load(r.project,'q');toast('Client link revoked')})};
+window.revoke=id=>{if(confirm('Revoke this link? The client can no longer use it.'))busy('Revoking…',async()=>{const r=await api('/api/projects/'+pid+'/links/'+id,'DELETE');S.linkUrl='';clearProjectLinkStorage(pid);load(r.project,'q');toast('Client link revoked')})};
 
 const signCard=()=>{
   const isLocal=/^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
@@ -576,6 +698,7 @@ window.toggleProjMenu=(e,id)=>{
 };
 
 function blank(){
+  if(pid)clearProjectLinkStorage(pid);
   S=null;pid=null;$('#wsx').hidden=true;$('#wsx').innerHTML='';
   $('#req').value=localStorage.getItem('br_draft')||'';
   $('#cnt').textContent=$('#req').value.length+' / 5000';
@@ -616,6 +739,7 @@ window.deleteProject=id=>{
     clearTimeout(timer);await chain;
     await api('/api/projects/'+id,'DELETE',{confirm:true});
     localStorage.removeItem('br_reply_'+id);
+    clearProjectLinkStorage(id);
     if(pid===id)blank();
     const p=await list();
     if(pid===null&&p.length)load(await api('/api/projects/'+p[0].id),'req');
@@ -755,6 +879,7 @@ function show(signedIn){
 }
 
 async function showAuth(){
+  clearProjectLinkStorage(null);
   me=null;meProfile=null;clearTimeout(timer);S=null;pid=null;allProjects=[];
   $('#wsx').innerHTML='';
   const m=await api('/api/me');csrf=m.csrf;updateAIStatus(m.gemini_status||m.gemini);show(false);

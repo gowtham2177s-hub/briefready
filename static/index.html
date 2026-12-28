@@ -34,7 +34,7 @@
 
       <div class="sb-scroll">
         <div class="sb-actions" id="sbPrimary" hidden>
-          <button class="sb-item" id="pnew" type="button" data-tip="Start a new project chat or paste a fresh client request." title="Start a new project chat or paste a fresh client request.">
+          <button class="sb-item" id="pnew" type="button" data-tip="Start a new project chat or paste a fresh client request." aria-label="New project: Start a new project chat or paste a fresh client request.">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             <span>New project</span>
           </button>
@@ -242,7 +242,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           </button>
           <button class="icon-btn" id="rpCloseBtn" type="button" title="Close panel" aria-label="Close panel">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M15 3v18"/></svg>
           </button>
         </div>
       </div>
@@ -382,8 +382,8 @@
       const msgs=(S.msgs||[]).filter(Boolean);
       const clientAns=msgs.filter(m=>m.entry_role!=='developer_entry'&&m.kind!=='interview');
       const devNotes=msgs.filter(m=>m.entry_role==='developer_entry'||m.kind==='interview');
-      const legend=`<div class="msg-legend"><span><u class="u-green">Green</u> Approved</span><span><u class="u-orange">Orange dashed</u> Waiting</span><span><u class="u-red">Red wavy</u> Unclear / conflict</span></div>`;
-      const origBox=`<div class="card"><h2>Original Client Message</h2><p class="sm">Exact client text (click any underlined phrase for evidence details). Never runs supplied scripts.</p>${legend}<div style="white-space:pre-wrap;margin-top:10px;line-height:1.65">${renderOrigHighlighted(S.text||'')}</div><div id="msgEvDetail" class="ev-detail-box" hidden></div></div>`;
+      const legend=`<div class="msg-legend"><span><span class="ev-word u-green">Green</span> Approved</span><span><span class="ev-word u-orange">Orange</span> Waiting</span><span><span class="ev-word u-red">Red</span> Unclear / conflict</span></div>`;
+      const origBox=`<div class="card"><h2>Original Client Message</h2><p class="sm">Exact client text (click any coloured phrase for evidence details). Never runs supplied scripts.</p>${legend}<div style="white-space:pre-wrap;margin-top:10px;line-height:1.65">${renderOrigHighlighted(S.text||'')}</div><div id="msgEvDetail" class="ev-detail-box" hidden></div></div>`;
       const blueBox=`<div class="card"><h2>Client Answers</h2><p class="sm">Recorded from replies and links — kept separate from the original message.</p>${clientAns.length?clientAns.slice().reverse().map(m=>`<div class="it msg-blue"><div class="row" style="justify-content:space-between"><span class="b st-blue">CLIENT ANSWER</span><span class="sm">${esc(m.t||'')}</span></div>${m.question?`<div class="sm" style="margin-top:4px"><b>Question:</b> ${esc(m.question)}</div>`:''}<div style="white-space:pre-wrap;margin-top:4px">${esc(m.text||'')}</div><div class="sm" style="margin-top:4px">By ${esc(m.contributor||'Client')} · Not an original-message quote</div></div>`).join(''):'<p class="sm" style="margin:0">No client answers recorded yet.</p>'}</div>`;
       const purpleBox=`<div class="card"><h2>Developer Entries</h2><p class="sm">Notes and interview entries recorded by the developer — never shown as client quotes.</p>${devNotes.length?devNotes.slice().reverse().map(m=>`<div class="it msg-purple"><div class="row" style="justify-content:space-between"><span class="b st-purple">DEVELOPER ENTRY</span><span class="sm">${esc(m.t||'')}</span></div>${m.question?`<div class="sm" style="margin-top:4px"><b>Question:</b> ${esc(m.question)}</div>`:''}<div style="white-space:pre-wrap;margin-top:4px">${esc(m.text||'')}</div><div class="sm" style="margin-top:4px">By ${esc(m.contributor||'Developer')} · Developer entry</div></div>`).join(''):'<p class="sm" style="margin:0">No developer entries recorded yet.</p>'}</div>`;
       const notMentioned=`<div class="card"><h2>Not mentioned</h2>${miss.length?miss.map(s=>`<div class="it sm"><b>${esc(s.name)}</b> (${esc(s.tier)}) — Not mentioned yet</div>`).join(''):'<p class="sm" style="margin:0">All key topics have been covered.</p>'}</div>`;
@@ -586,7 +586,10 @@
       const sh=$('#shell');
       const hasS=hasWork();
       $('#sbWorkspace').hidden=!hasS;
-      if($('#rpToggleBtn'))$('#rpToggleBtn').hidden=!hasS;
+      if($('#rpToggleBtn'))$('#rpToggleBtn').hidden=!hasS||UI.rpOpen;
+      const showBriefTools=hasS&&UI.rpOpen&&UI.rpTab==='br';
+      if($('#rpCopyBtn'))$('#rpCopyBtn').hidden=!showBriefTools;
+      if($('#rpPrintBtn'))$('#rpPrintBtn').hidden=!showBriefTools;
       const mob=window.innerWidth<=960;
       if(!hasS){
         UI.rpOpen=false;UI.rpWide=false;
@@ -627,7 +630,7 @@
       const cur=S.tab;
       const btn=(k,l,icon,tip)=>{
         const badge=(k==='rm'&&S.pending.length)?`<span class="sb-badge">${S.pending.length}</span>`:'';
-        return`<button type="button" class="sb-item ${k===cur?'on':''}" data-tip="${esc(tip)}" title="${esc(tip)}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
+        return`<button type="button" class="sb-item ${k===cur?'on':''}" data-tip="${esc(tip)}" aria-label="${esc(l)}: ${esc(tip)}" onclick="selectView('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${l}</span>${badge}</button>`;
       };
       const toolsOpen=SB_TOOLS.some(([k])=>k===cur);
       box.innerHTML=SB_PRIMARY.map(x=>btn(...x)).join('')

@@ -79,7 +79,7 @@ class Engine(Base):
         rules = [{'slot': 4, 'label': 'Feature: blog', 'key': 'feat:blog', 'quote': 'blog', 'cls': 'C', 'flags': []},
                  {'slot': 4, 'label': 'Feature: chat', 'quote': 'live chat', 'cls': 'C'}]
         r = self.source(c, pid, 'I want a blog', candidates=rules).get_json()
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 1)
         self.assertEqual(r['note'], 'Rule-based (Gemini unavailable)')
         self.assertEqual((r['project']['text'], r['added'], r['dropped']), ('I want a blog', 1, 1))
         self.assertEqual(r['project']['pending'][0]['engine'], 'rules')

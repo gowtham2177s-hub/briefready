@@ -16,9 +16,9 @@ import urllib.request
 
 import checks
 
-TIMEOUT = 30
-MEDIA_TIMEOUT = 45
-TEST_TIMEOUT = 15
+TIMEOUT = 10
+MEDIA_TIMEOUT = 10
+TEST_TIMEOUT = 10
 RETRY_BACKOFF = 0.25
 MAX_CACHE_ENTRIES = 64
 
@@ -288,7 +288,7 @@ def ask(instruction, data, validate, cache_op=None, max_attempts=2):
             return parsed
         except Exception as e:
             last_err = _classify_exception(e)
-            if not last_err.retryable or attempt >= max_attempts - 1:
+            if last_err.code == 'timeout' or not last_err.retryable or attempt >= max_attempts - 1:
                 break
             _sleep_backoff(attempt)
 
@@ -317,7 +317,7 @@ def test_connection():
             return {'ok': True, 'status': status(), 'message': f'Gemini connected ({ms} ms).'}
         except Exception as e:
             last_err = _classify_exception(e)
-            if not last_err.retryable or attempt >= 1:
+            if last_err.code == 'timeout' or not last_err.retryable or attempt >= 1:
                 break
             _sleep_backoff(attempt)
 
@@ -455,7 +455,7 @@ def transcribe_media(mime_type, raw_bytes):
             return txt
         except Exception as e:
             last_err = _classify_exception(e)
-            if not last_err.retryable or attempt >= 1:
+            if last_err.code == 'timeout' or not last_err.retryable or attempt >= 1:
                 break
             _sleep_backoff(attempt)
 

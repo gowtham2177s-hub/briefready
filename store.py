@@ -47,6 +47,7 @@ class Store:
                 ('queue_items', 'linked_sources TEXT'),
                 ('queue_items', 'revision INT'),
                 ('queue_items', 'supersedes_id INT'),
+                ('queue_items', 'priority TEXT'),
             ):
                 if column.split()[0] not in {r[1] for r in con.execute(f'PRAGMA table_info({table})')}:
                     con.execute(f'ALTER TABLE {table} ADD COLUMN {column}')

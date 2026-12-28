@@ -708,7 +708,7 @@ def _tokens(text):
             'from', 'they', 'there', 'project', 'like', 'want', 'need', 'does', 'into', 'for', 'the', 'and'}
     return {w for w in re.findall(r'[a-z0-9]+', norm(text)) if len(w) > 2 and w not in stop}
 
-def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True, max_q=8, not_needed=()):
+def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True, max_q=8, not_needed=(), priority_overrides=None):
     """Enforce question rules: full context, missing-only, dedupe, no assumptions, P1-P3, suggestions, rule fallback."""
     accepted = [i for i in items if i.get('status') == 'accepted']
     rel_deadline = any(
@@ -740,6 +740,8 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
     seen_slots = set()
     seen_tokens = []
 
+    overrides = priority_overrides if isinstance(priority_overrides, dict) else {}
+
     def add_q(q_text, slot, why, mode_label, suggestions=None):
         q_clean = clean(q_text, 280)
         if not q_clean or not (0 <= slot <= 15):
@@ -753,8 +755,9 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
             return False
         if already_done(q_clean, slot):
             return False
-        prio = PRIORITY_SLOTS.get(slot, 'P3')
-        if slot == 14 and rel_deadline:
+        ov = overrides.get(str(slot))
+        prio = ov if ov in ('P1', 'P2', 'P3') else PRIORITY_SLOTS.get(slot, 'P3')
+        if slot == 14 and rel_deadline and ov not in ('P1', 'P2', 'P3'):
             prio = 'P1'
         sugs = [clean(s, 100) for s in (suggestions or [])[:4] if isinstance(s, str) and clean(s, 100)]
         if not sugs:
