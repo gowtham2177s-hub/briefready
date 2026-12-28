@@ -776,8 +776,8 @@ def create_app(db=None):
                 baseline = signed_items
         st = json.loads(p['state'] or '{}')
         est = st.get('est') if isinstance(st.get('est'), dict) else {}
-        rate = max(0, float(est.get('rate') or 40))
-        currency = str(est.get('currency') or '$')[:4]
+        rate = max(0, float(est.get('rate') or 0))
+        currency = str(est.get('currency') or '₹')[:4]
         engine, ai_error = 'gemini', None
         try:
             (found, _), _ = analyse(p, text)
@@ -814,8 +814,8 @@ def create_app(db=None):
         delta_hours = round(sum(x['est_hours'] for x in clean_items), 1)
         st = json.loads(p['state'] or '{}')
         est = st.get('est') if isinstance(st.get('est'), dict) else {}
-        rate = max(0.0, float(d.get('rate') if d.get('rate') is not None else (est.get('rate') or 40)))
-        currency = checks.clean(d.get('currency') or est.get('currency') or '$', 4)
+        rate = max(0.0, float(d.get('rate') if d.get('rate') is not None else (est.get('rate') or 0)))
+        currency = checks.clean(d.get('currency') or est.get('currency') or '₹', 4)
         delta_cost = round(float(d.get('delta_cost') if d.get('delta_cost') is not None else (delta_hours * rate)), 2)
         days = d.get('days', 7)
         if days not in (1, 3, 7, 14):
