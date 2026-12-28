@@ -35,6 +35,7 @@ function load(p,tab){
   pid=p.id;ver=p.version;
   const st=p.state||{},acc=p.accepted.map(asItem);
   S={text:p.text,name:p.name,time:'',msgs:p.messages,hist:p.history,links:p.links,signoffs:p.signoffs,changes:p.changes,
+    notNeeded:p.not_needed||[],
     alerts:keep.deepAlerts||p.alerts||[],change_requests:p.change_requests||[],
     trail:keep.trail,tasks:keep.tasks,signUrl:keep.signUrl,crUrl:keep.crUrl,readings:keep.readings||{},scopeCheck:keep.scopeCheck,
     smartQs:keep.smartQs||null,smartQsSig:keep.smartQsSig||'',smartQsLoading:false,
@@ -82,40 +83,188 @@ briefDefs=function(){
 window.evidence=i=>i.flags.includes('Selection')?'Client’s selection (not their own words): '+esc(i.quote):i.src==='Interview Answer'?'Interview answer (not a client quote): “'+esc(i.quote)+'”':
   (i.src==='Client Link Answer'?'Client’s link answer: ':'Client wrote: ')+'“'+esc(i.quote)+'” '+(verify(i)?'· ✓ found in saved source':'· ✗ not found');
 
-window.alertsCard=(extraAlerts=[])=>{
-  const merged=[],seen=new Set();
-  [...((S&&S.alerts)||[]),...(extraAlerts||[])].forEach(a=>{
-    const sig=(a.title||'').toLowerCase()+'|'+(a.why||'').toLowerCase();
-    if(!seen.has(sig)){seen.add(sig);merged.push(a);}
-  });
-  if(!merged.length)return'';
-  return`<div class="card" style="border-color:var(--err-bd)"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Conflicts &amp; Logic Warnings (${merged.length})</h2></div>${merged.map(a=>`<div class="it sm" style="margin-bottom:8px">${bg(a.severity==='high'?'X':'U',a.severity.toUpperCase())}${bg('M',esc(a.engine||'rules'))}<b>${esc(a.title)}</b><div style="margin-top:4px">${esc(a.why)}</div>${a.action?`<div style="margin-top:4px"><i>→ ${esc(a.action)}</i></div>`:''}</div>`).join('')}</div>`;
+const PRIO_MAP={0:'P1',1:'P1',3:'P1',4:'P1',13:'P1',14:'P1',5:'P2',7:'P2',8:'P2',9:'P2',10:'P2',11:'P2',15:'P2',2:'P3',6:'P3',12:'P3'};
+const Q_LABEL={
+  0:'What type of product do you want to build?',1:'What is the main goal of this project?',2:'Who is the target audience?',
+  3:'Which pages or sections are needed?',4:'Which features must be included?',5:'What design style or colour scheme do you prefer?',
+  6:'Do you have branding or a logo?',7:'Who will provide the written text and copy?',8:'Who will supply images and media?',
+  9:'Which user roles and permissions are needed?',10:'Does this project require login or authentication?',
+  11:'What third-party integrations or APIs are needed?',12:'What platform or technology should be used?',
+  13:'What is your budget range?',14:'What is the target deadline?',15:'Who owns hosting, testing, and approvals?'
 };
-window.smartQuestionsCard=()=>{
-  if(!S||!pid)return'';
-  const sig=S.items.map(i=>i.id+':'+i.label).join('|')+'|'+S.pending.length;
+const ORIGIN_LABEL={'client_message':'Original Client Message','client_answer':'Client Answer','developer_entry':'Developer Entry','signoff_feedback':'Sign-off Feedback'};
+const STATUS_INFO={
+  green:{cls:'st-green',label:'Confirmed (Client Message)'},
+  blue:{cls:'st-blue',label:'Confirmed (Client Answer)'},
+  purple:{cls:'st-purple',label:'Confirmed (Developer Entry)'},
+  orange:{cls:'st-orange',label:'Waiting for Approval'},
+  red:{cls:'st-red',label:'Needs Answer / Unclear'}
+};
+
+function ensureSmartQsLoaded(){
+  if(!S||!pid)return;
+  const sig=S.items.map(i=>i.id+':'+i.label).join('|')+'|'+S.pending.length+'|'+(S.notNeeded||[]).join(',');
   if(!S.smartQsLoading&&S.smartQsSig!==sig){
     S.smartQsSig=sig;
     S.smartQsLoading=true;
     setTimeout(()=>loadSmartQuestions(false),20);
   }
+}
+
+window.reqTab=()=>{
+  const sl=slots(),RL=rel(sl),nn=new Set(S.notNeeded||[]);
+  const rows=[],coveredSlots=new Set();
+  const normVal=s=>cleanRepeatedLabel(s).replace(/^[^:]{1,40}:\s*/,'')||'—';
+  const reqNameOf=i=>{
+    const m=String(i.label||'').match(/^([^:]{1,40}):/);
+    if(m&&!['Feature','Page','Requirement'].includes(m[1]))return m[1];
+    return i.slot===0?'Project Type':(SL[i.slot-1]||m&&m[1]||'Requirement');
+  };
+  S.items.forEach(i=>{
+    coveredSlots.add(i.slot);
+    const col=(i.kind!=='requirement'||(i.clash&&i.clash.length))?'red':(i.status_color||(i.origin_type==='developer_entry'?'purple':i.origin_type==='client_answer'?'blue':'green'));
+    const stInfo=col==='red'&&((i.clash&&i.clash.length)||i.kind==='contradiction')?{cls:'st-red',label:'Conflict — Needs Review'}:col==='red'?{cls:'st-red',label:'Unclear — Needs Clarification'}:(STATUS_INFO[col]||STATUS_INFO.green);
+    rows.push({
+      prio:i.priority||PRIO_MAP[i.slot]||'P3',
+      name:reqNameOf(i),
+      qLabel:i.question_label||Q_LABEL[i.slot]||'Project requirement',
+      value:i.value_display||normVal(i.label),
+      st:stInfo,
+      src:ORIGIN_LABEL[i.origin_type]||srcLabel(i.src),
+      item:i,
+      sortSlot:i.slot
+    });
+  });
+  S.pending.forEach(p=>{
+    const r=p.r;
+    coveredSlots.add(r.slot);
+    rows.push({
+      prio:r.priority||PRIO_MAP[r.slot]||'P3',
+      name:reqNameOf(r),
+      qLabel:r.question_label||Q_LABEL[r.slot]||'Pending proposal',
+      value:r.value_display||normVal(r.label),
+      st:{cls:'st-orange',label:'Waiting for Approval'},
+      src:srcLabel(r.src),
+      item:r,
+      pendingObj:p,
+      sortSlot:r.slot
+    });
+  });
+  RL.filter(s=>(s.status==='Missing'||(s.status==='Needs Clarification'&&!s.u.length))&&!coveredSlots.has(s.n)&&!nn.has(s.n)).forEach(s=>{
+    rows.push({
+      prio:PRIO_MAP[s.n]||'P3',
+      name:s.name,
+      qLabel:Q_LABEL[s.n]||'Open question',
+      value:'—',
+      st:{cls:'st-red',label:'Needs Answer'},
+      src:'Not answered yet',
+      missingSlot:s,
+      sortSlot:s.n
+    });
+  });
+  const confCount=S.items.filter(i=>i.cls==='C'&&!(i.clash&&i.clash.length)).length;
+  const waitCount=S.pending.length;
+  const needCount=rows.filter(r=>r.st.cls==='st-red').length;
+  const renderRow=r=>{
+    const i=r.item,m=r.missingSlot;
+    let body='';
+    if(i){
+      const linked=(i.linked_sources&&i.linked_sources.length)?`<div class="sm" style="margin-top:6px"><b>Linked sources (${i.linked_sources.length}):</b>`+i.linked_sources.map(ls=>`<div>• ${esc(srcLabel(ls.source))}${ls.contributor?' ('+esc(ls.contributor)+')':''}: “${esc(ls.quote)}” · ${esc(ls.created||'')}</div>`).join('')+'</div>':'';
+      const revs=(i.revisions&&i.revisions.length)?`<div class="sm" style="margin-top:6px"><b>Previous approved version(s):</b>`+i.revisions.map(rv=>`<div>• v${rv.revision} (${esc(rv.rid)}): ${esc(rv.label)}${rv.approver?' · approved by '+esc(rv.approver):''}${rv.decided_at?' on '+esc(rv.decided_at):''}</div>`).join('')+'</div>':'';
+      const itemHist=(i.history&&i.history.length)?i.history:(S.hist||[]).filter(hh=>hh.rid===i.rid);
+      body=`<div class="req-body">
+        <div class="q">${i.quote?evidence(i):'No verbatim quote recorded.'}</div>
+        ${i.original?`<div class="sm" style="margin-top:4px"><b>Original value:</b> ${esc(i.original)}</div>`:''}
+        <div class="sm" style="margin-top:6px"><b>Contributor:</b> ${esc(i.contributor||'Client')} · <b>Captured:</b> ${esc(i.created_at||'—')}</div>
+        <div class="sm"><b>Approver:</b> ${esc(i.approver||'Waiting for approval')} · <b>Approved date:</b> ${esc(i.decided_at||'Pending')} · <b>Revision:</b> v${i.revision||1}${i.reapproval_pending?' (Edited revision pending in Approvals)':''}</div>
+        ${linked}${revs}
+        <div class="req-hist"><div class="sm" style="font-weight:700;margin-bottom:4px">Approval history</div>${itemHist.length?itemHist.map(hh=>`<div class="sm">• ${esc(hh.t)}: <b>${esc(hh.type)}</b>${hh.prev&&hh.prev!=='—'?` — ${esc(hh.prev)} → ${esc(hh.next)}`:''} (${esc(srcLabel(hh.src))})</div>`).join(''):`<div class="sm">• ${esc(i.status==='pending'?'Queued for approval':'Confirmed in project')} (${esc(i.created_at||'—')})</div>`}</div>
+      </div>`;
+    }else if(m){
+      body=`<div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(WHY_SLOT[m.n]||'Needed to complete the project scope.')}</div><div class="sm" style="margin-top:4px"><b>Status:</b> Not yet answered — answer in the Questions tab.</div></div>`;
+    }
+    return`<details class="it req-card"><summary><div class="req-row-sum"><div><b>${esc(r.name)}</b><div class="sm">${esc(r.qLabel)}</div></div><div><b>${esc(r.value)}</b></div><div class="sm">${esc(r.src)}</div><div><span class="b M">${r.prio}</span></div><div><span class="b ${r.st.cls}">${esc(r.st.label)}</span></div></div></summary>${body}</details>`;
+  };
+  const renderGroup=(title,prio,collapsed)=>{
+    const list=rows.filter(r=>r.prio===prio).sort((a,b)=>a.sortSlot-b.sortSlot);
+    if(!list.length)return'';
+    return`<details class="req-group" ${collapsed?'':'open'}><summary>${title} (${list.length})</summary>${list.map(renderRow).join('')}</details>`;
+  };
+  const actionBtn=waitCount>0
+    ?`<button type="button" class="p" onclick="selectView('rm')">Review items</button>`
+    :`<button type="button" class="p" onclick="selectView('q')">Get answers</button>`;
+  return`<div class="view-head"><div><h2>Requirements</h2><p>Read-only ledger of approved requirements, pending approvals, and open questions.</p></div><div class="row">${actionBtn}</div></div>
+  <div class="req-counters">
+    <div class="req-counter c-green"><span class="sm">Confirmed</span><strong>${confCount}</strong></div>
+    <div class="req-counter c-orange"><span class="sm">Waiting for approval</span><strong>${waitCount}</strong></div>
+    <div class="req-counter c-red"><span class="sm">Need answer</span><strong>${needCount}</strong></div>
+  </div>
+  ${renderGroup('P1 — Must Have','P1',false)}${renderGroup('P2 — Important','P2',false)}${renderGroup('P3 — Optional','P3',true)}`;
+};
+
+window.questionsTab=()=>{
+  ensureSmartQsLoaded();
   const sq=S.smartQs;
-  if(!sq)return`<div class="card sq-card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Smart Questions for Missing Info</h2><div class="sm">Loading context-aware questions…</div></div><button type="button" onclick="loadSmartQuestions(true)">Refresh</button></div></div>`;
-  const qs=sq.questions||[];
-  const badge=sq.mode==='gemini'?bg('C','GEMINI AI'):sq.mode==='hybrid'?bg('C','GEMINI + RULES'):bg('U','RULE MODE');
-  return`<div class="card sq-card">
-    <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <div><h2 style="margin:0">Smart Questions for Missing Info ${badge}</h2><div class="sm">Generated from project context, checked for gaps, duplicates, and unconfirmed assumptions.</div></div>
-      <div class="row"><button type="button" onclick="loadSmartQuestions(true)">Refresh questions</button>${qs.length?`<button type="button" class="p" onclick="shareSmartQuestionsLink()">Share all via Client Link</button>`:''}</div>
+  const qs=(sq&&sq.questions)||[];
+  const nn=S.notNeeded||[];
+  const modeLabel=sq?(sq.mode==='gemini'?'Gemini Mode':sq.mode==='hybrid'?'Gemini + Basic Mode':'Basic Mode'):'Loading…';
+  const modeCls=(sq&&(sq.mode==='gemini'||sq.mode==='hybrid'))?'C':'U';
+  const linkCard=`<div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between">
+      <div><b>Create client link</b><div class="sm">Select questions below to let the client answer without an account. Answers go to Approvals.</div></div>
+      <div class="row"><label class="sm">Expires <select id="qDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button type="button" class="p" onclick="makeLinkFromQuestions()">Create client link</button></div>
     </div>
-    ${S.linkUrl?`<div class="it" style="margin-bottom:10px;border-color:var(--ok-bd)"><b>Shareable Client Link (shown once):</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
-    ${qs.length?qs.map((q,idx)=>`<details class="it req-card" ${idx<2?'open':''}><summary>${bg(q.priority==='P1'?'X':q.priority==='P2'?'U':'M',q.priority)}<b>${esc(q.question)}</b><span class="b M sp">${esc(q.source_mode||'Rule Mode')} · ${esc(q.category)}</span></summary><div class="req-body"><div class="sm"><b>Why this matters:</b> ${esc(q.why)}</div><div class="row" style="margin-top:8px"><input placeholder="Type client’s answer here…" aria-label="Answer question"><button type="button" onclick="merge(this.previousSibling.value,${q.slot})">Save answer</button><button type="button" onclick="shareSmartQuestion(${idx})">Share link</button></div></div></details>`).join(''):'<p class="sm" style="margin:0">All high-priority requirements are answered.</p>'}
+    ${S.linkUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Shareable link (shown once):</b><div style="margin:4px 0"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
+    ${S.links&&S.links.length?`<div style="margin-top:10px"><div class="sm" style="font-weight:700;margin-bottom:4px">Client link status</div>${S.links.map(l=>`<div class="it sm" style="margin-bottom:6px">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button type="button" onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')}</div>`:''}
   </div>`;
+  const qCards=qs.length?qs.map((q,idx)=>{
+    const sugs=(q.suggestions&&q.suggestions.length)?`<div class="sug-row">${q.suggestions.map((sg,si)=>`<button type="button" class="sug-chip" onclick="pickQuestionSuggestion(${idx},${si})">${esc(sg)}</button>`).join('')}</div>`:'';
+    return`<div class="it" data-qslot="${q.slot}">
+      <div class="row" style="justify-content:space-between">
+        <div>${bg(q.priority==='P1'?'X':q.priority==='P2'?'U':'M',q.priority)}<span class="b M">${esc(q.category)}</span><span class="sm">${esc(q.source_mode||'Basic Mode')}</span></div>
+        <div class="row"><label class="ck" style="margin:0"><input type="checkbox" class="qlcb" data-n="${q.slot}" data-qidx="${idx}" checked><span>Include in link</span></label><button type="button" onclick="markNotNeeded(${q.slot},true)">Not needed</button></div>
+      </div>
+      <div style="font-weight:650;margin-top:6px">${esc(q.question)}</div>
+      <div class="sm" style="margin-top:2px">${esc(q.why||'')}</div>
+      ${sugs}
+      <div class="row" style="margin-top:8px">
+        <select id="qRole_${idx}" aria-label="Entry source" style="width:auto">
+          <option value="client_answer">Client answer (Blue)</option>
+          <option value="developer_entry">Developer entry (Purple)</option>
+        </select>
+        <input id="qAns_${idx}" placeholder="Type answer or click a suggestion above…" aria-label="Answer question" onkeydown="if(event.keyCode===13){event.preventDefault();submitQuestionAnswer(${idx});}">
+        <button type="button" class="p" onclick="submitQuestionAnswer(${idx})">Save to Approvals</button>
+      </div>
+    </div>`;
+  }).join(''):`<div class="card"><p class="sm" style="margin:0">${sq?'No unanswered relevant questions remain.':'Generating context-aware questions…'}</p></div>`;
+  const nnCard=nn.length?`<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:650">Not needed (${nn.length}) — click to restore</summary><div style="margin-top:10px">${nn.map(s=>`<div class="it sm" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><div><b>${esc(s===0?'Project Type':(SL[s-1]||('Requirement #'+s)))}</b><div class="sm">${esc(Q_LABEL[s]||'')}</div></div><button type="button" onclick="markNotNeeded(${s},false)">Restore</button></div>`).join('')}</div></details>`:'';
+  return`<div class="view-head"><div><h2>Questions</h2><p>The only place to answer open questions. Every answer goes to Approvals — nothing is auto-approved.</p></div><div class="row"><span class="b ${modeCls}">${esc(modeLabel)}</span><button type="button" onclick="loadSmartQuestions(true)">Refresh questions</button></div></div>${linkCard}${qCards}${nnCard}`;
 };
-window.shareSmartQuestion=idx=>{
+
+window.pickQuestionSuggestion=(idx,si)=>{
   const q=S&&S.smartQs&&S.smartQs.questions&&S.smartQs.questions[idx];
-  if(q)shareOneQuestion(q.slot,q.question);
+  const inp=$('#qAns_'+idx);
+  if(q&&q.suggestions&&q.suggestions[si]&&inp){inp.value=q.suggestions[si];inp.focus();}
 };
+window.submitQuestionAnswer=idx=>{
+  const q=S&&S.smartQs&&S.smartQs.questions&&S.smartQs.questions[idx];
+  const inp=$('#qAns_'+idx),roleEl=$('#qRole_'+idx);
+  const val=(inp&&inp.value||'').trim();
+  if(!q||!val)return toast('Enter or pick an answer first');
+  const entryRole=(roleEl&&roleEl.value)||'client_answer';
+  busy('Sending answer to Approvals…',async()=>{
+    await flush();
+    const c=rulesFor(val,'reply');
+    if(!c.some(r=>r.slot===q.slot&&r.cls==='C'))c.push(direct(val,q.slot));
+    await send({kind:'reply',text:val,slot:q.slot,question:q.question,entry_role:entryRole,candidates:c},'rm');
+  });
+};
+window.markNotNeeded=(slot,flag)=>busy(flag?'Moving to Not needed…':'Restoring question…',async()=>{
+  const r=await api('/api/projects/'+pid+'/questions/not-needed','POST',{slot:Number(slot),not_needed:Boolean(flag)});
+  S.smartQsSig='';
+  load(r.project,'q');
+  toast(flag?'Moved to Not needed':'Restored to Questions');
+});
 window.loadSmartQuestions=force=>{
   const run=async()=>{
     if(!pid||!S)return;
@@ -124,20 +273,6 @@ window.loadSmartQuestions=force=>{
   };
   if(force)return busy('Generating project questions…',run);
   return run();
-};
-window.saveReqEdit=iid=>{
-  const el=$('#reqEdInput');if(!el||!el.value.trim())return toast('Enter updated requirement text');
-  busy('Saving edit…',async()=>{
-    const r=await api('/api/projects/'+pid+'/items/'+iid,'POST',{action:'edit',label:el.value.trim()});
-    S.reqEditing=0;load(r.project,'req');toast('Requirement updated (original quote preserved)');
-  });
-};
-window.saveExactDate=iid=>{
-  const el=$('#exactDate_'+iid);if(!el||!el.value)return toast('Choose a calendar date first');
-  busy('Saving exact date…',async()=>{
-    const r=await api('/api/projects/'+pid+'/items/'+iid,'POST',{action:'edit',label:'Deadline and Timeline: by '+el.value});
-    load(r.project,'req');toast('Exact launch date saved');
-  });
 };
 window.runSanity=()=>busy('Checking cross-requirement logic…',async()=>{
   await flush();
@@ -157,15 +292,27 @@ window.analyseLinkItem=iid=>busy('Analysing client answer with Gemini…',async(
   load(r.project,'rm');toast(r.added?r.added+' item(s) extracted for review':'Analysed; no extra items found');
 });
 
+window.alertsCard=(extraAlerts=[])=>{
+  const merged=[],seen=new Set();
+  [...((S&&S.alerts)||[]),...(extraAlerts||[])].forEach(a=>{
+    const sig=(a.title||'').toLowerCase()+'|'+(a.why||'').toLowerCase();
+    if(!seen.has(sig)){seen.add(sig);merged.push(a);}
+  });
+  if(!merged.length)return'';
+  return`<div class="card" style="border-color:var(--err-bd)"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Conflicts &amp; Logic Warnings (${merged.length})</h2></div>${merged.map(a=>`<div class="it sm" style="margin-bottom:8px">${bg(a.severity==='high'?'X':'U',a.severity.toUpperCase())}${bg('M',esc(a.engine||'rules'))}<b>${esc(a.title)}</b><div style="margin-top:4px">${esc(a.why)}</div>${a.action?`<div style="margin-top:4px"><i>→ ${esc(a.action)}</i></div>`:''}</div>`).join('')}</div>`;
+};
+
 window.approvalsTab=()=>{
+  const metaLine=r=>`<div class="sm" style="margin-top:4px"><b>Source:</b> ${esc(srcLabel(r.src))} · <b>Contributor:</b> ${esc(r.contributor||'Client')} · <b>Date:</b> ${esc(r.created_at||'—')}${r.revision>1?' · <b>Revision:</b> v'+r.revision+' (reapproval)':''}</div>`;
   const card=c=>{const r=c.r;const rdBox=S.readings&&S.readings[c.id]?`<div class="card" style="margin:8px 0 0;padding:10px"><div class="sm" style="font-weight:700;margin-bottom:6px">Possible Readings (${esc(S.readings[c.id].engine||'rules')})</div>${S.readings[c.id].items.map(x=>`<div class="it sm" style="margin-bottom:6px"><b>${esc(x.title)}</b> ${x.hours_hint?`<span class="b M">${esc(x.hours_hint)}</span>`:''}<br>${esc(x.meaning)}</div>`).join('')}</div>`:'';
-    return`<div class="it">${bg(c.type==='Contradiction'?'X':c.type.startsWith('Newly')?'C':'U',c.type.toUpperCase())}${bg('M',esc(srcLabel(r.src)))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Rule-based (Gemini unavailable)'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
-    <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm">Original: ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${r.asked?`<div class="sm">Question: ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
+    return`<div class="it">${bg('M',c.type.toUpperCase())}${bg('st-orange','WAITING FOR APPROVAL')}${bg('M',esc(srcLabel(r.src)))}${r.ai?bg('U','AI Suggestion'):r.engine==='rules'?bg('M','Basic Mode'):r.engine==='sample'?bg('M','Sample data'):''}${r.original?bg('U','Edited'):''}
+    <div style="margin-top:4px"><b>${esc(r.label)}</b></div>${r.original?`<div class="sm"><b>Original value:</b> ${esc(r.original)}</div>`:''}${r.quote?`<div class="q">${evidence(r)}</div>`:''}${metaLine(r)}${r.asked?`<div class="sm"><b>Question:</b> ${esc(r.asked)}</div>`:''}${r.question?`<div class="sm">Follow-up to ask: ${esc(r.question)}</div>`:''}<div class="sm">${esc(c.why)}</div>${r.note?`<div class="it X">${esc(r.note)}</div>`:''}
     ${S.editing===c.id?`<input id="edl" maxlength="400" aria-label="Edit wording" value="${esc(r.label)}"><div class="row" style="margin-top:8px"><button class="p" onclick="saveEdit(${c.id})">Save wording</button><button onclick="S.editing=0;render()">Cancel</button></div>`:
     `<div class="row" style="margin-top:8px"><button class="p" onclick="dec(${c.id},1)">Accept</button><button onclick="S.editing=${c.id};render()">Edit</button><button onclick="dec(${c.id},0)">Reject</button>${c.r.cls==='U'?`<button onclick="loadReadings(${c.id})">Possible Readings</button>`:''}${r.src==='Client Link Answer'&&hasGemini?`<button onclick="analyseLinkItem(${c.id})">Analyse with Gemini</button>`:''}</div>`}${rdBox}</div>`};
   const errBox=S.aiError?`<div class="it" style="border-color:var(--warn-bd)"><div class="row" style="justify-content:space-between"><b>Gemini Unavailable — Using Basic Mode</b><span class="b U">${esc(S.aiError.code||'error')}</span></div><p class="sm" style="margin:6px 0">${esc(S.aiError.message||'')} All existing project data and approvals are preserved.</p><div class="row">${S.lastAiRetry?`<button type="button" class="p" onclick="retryLastGemini()">Retry Gemini</button>`:''}<button type="button" onclick="S.aiError=null;render()">Continue in Basic Mode</button></div></div>`:'';
-  return`${errBox}${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
-  <div class="card"><h2>Paste the client’s latest reply</h2><textarea id="rep" maxlength="5000" aria-label="Client reply" placeholder="e.g. The deadline is next week."></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="merge()">Analyse reply</button></div></div>`;
+  const approvedEditBox=S.items.length?`<details class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:650">Approved items (${S.items.length}) — propose revision (material changes require reapproval)</summary><div style="margin-top:10px">${S.items.map(i=>`<div class="it sm"><div class="row" style="justify-content:space-between"><div><b>${esc(i.label)}</b><div class="sm">Approver: ${esc(i.approver||'Owner')} · ${esc(i.decided_at||i.created_at||'')} · v${i.revision||1}</div></div>${S.editing===i.qid?'':`<button type="button" onclick="S.editing=${i.qid};render()">Propose edit</button>`}</div>${S.editing===i.qid?`<div class="row" style="margin-top:8px"><input id="edl" maxlength="400" value="${esc(i.label)}"><button type="button" class="p" onclick="saveEdit(${i.qid})">Submit revision</button><button type="button" onclick="S.editing=0;render()">Cancel</button></div>`:''}</div>`).join('')}</div></details>`:'';
+  return`${errBox}${S.note?`<div class="it U">${esc(S.note)}</div>`:''}<p class="sm">Nothing changes the brief until you accept it. Material edits to approved items enter Approvals for reapproval while keeping the previous version.</p>${S.pending.length?'<div class="row" style="margin-bottom:10px"><button onclick="allm(1)">Accept all without conflicts</button><button onclick="allm(0)">Reject all</button></div>'+S.pending.map(card).join(''):'<div class="card"><p class="sm" style="margin:0">Nothing is waiting for approval.</p></div>'}
+  <div class="card"><h2>Paste the client’s latest reply</h2><textarea id="rep" maxlength="5000" aria-label="Client reply" placeholder="e.g. The deadline is 2026-06-15."></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="merge()">Analyse reply</button></div></div>${approvedEditBox}`;
 };
 
 window.checklist=()=>{
@@ -286,10 +433,16 @@ window.makeLink=()=>{
 };
 window.makeLinkFromQuestions=()=>{
   const boxes=[...document.querySelectorAll('.qlcb:checked')];
-  const chosen=boxes.map(x=>{const q=qlist().find(qq=>qq.n==x.dataset.n);return q?{slot:q.n,text:qt(q)}:null;}).filter(Boolean);
-  if(!chosen.length)return toast('Tick at least one question first');
+  const qs=(S&&S.smartQs&&S.smartQs.questions)||[];
+  const chosen=boxes.map(x=>{
+    const idx=x.dataset.qidx;
+    if(idx!==undefined&&qs[Number(idx)])return{slot:qs[Number(idx)].slot,text:qs[Number(idx)].question};
+    const q=qlist().find(qq=>qq.n==x.dataset.n);
+    return q?{slot:q.n,text:qt(q)}:null;
+  }).filter(Boolean);
+  if(!chosen.length)return toast('Select at least one question first');
   const days=Number(($('#qDays')||{value:7}).value)||7;
-  busy('Creating shareable link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project,'q');toast('Shareable Client Link ready');});
+  busy('Creating client link…',async()=>{const r=await api('/api/projects/'+pid+'/links','POST',{questions:chosen,days});S.linkUrl=location.origin+r.path;load(r.project,'q');toast('Shareable Client Link created');});
 };
 window.shareOneQuestion=(slot,customText)=>{
   const q=qlist().find(qq=>qq.n===slot);
@@ -329,7 +482,7 @@ dec=(id,ok)=>busy('Saving…',async()=>{const r=await decide(id,ok?'accept':'rej
 allm=ok=>{const ids=S.pending.filter(p=>!ok||p.type!=='Contradiction').map(p=>p.id);busy('Saving…',async()=>{let skipped=0;
   for(const id of ids){try{const r=await api('/api/projects/'+pid+'/items/'+id,'POST',{action:ok?'accept':'reject'});load(r.project)}catch(e){if(e.status!==409)throw e;skipped++}}
   const left=S.pending.length;toast(left?left+' item(s) still need your decision'+(skipped?' (conflicts)':''):'Done');})};
-window.saveEdit=id=>{const label=$('#edl').value;busy('Saving…',async()=>{const r=await api('/api/projects/'+pid+'/items/'+id,'POST',{action:'edit',label});S.editing=0;load(r.project)})};
+window.saveEdit=id=>{const label=$('#edl').value;busy('Saving…',async()=>{const r=await api('/api/projects/'+pid+'/items/'+id,'POST',{action:'edit',label});S.editing=0;load(r.project,'rm');toast('Saved for approval / reapproval')})};
 
 // ---------- sources ----------
 const rulesFor=(t,src)=>{RC=0;const keep=S;S=S||{items:[]};try{return extract(t,src)}finally{S=keep}};

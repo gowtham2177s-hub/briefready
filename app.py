@@ -129,20 +129,39 @@ def create_app(db=None):
         row = store.one("SELECT text FROM answers WHERE project_id=? AND kind='message' ORDER BY id DESC LIMIT 1", pid)
         return row['text'] if row else ''
 
-    def add_findings(pid, answer_id, kind, engine, findings):
-        """Everything enters the queue as pending. Exact repeats are skipped."""
-        seen = {(i['kind'], i['key'], checks.norm(i['label']), 'Excluded' in i['flags'])
-                for i in store.items(pid, 'pending', 'accepted', 'rejected')}
+    def add_findings(pid, answer_id, kind, engine, findings, origin_type=None, contributor=None):
+        """Everything enters the queue as pending. Non-conflicting duplicates link onto one unique requirement."""
+        existing = store.items(pid, 'pending', 'accepted')
+        rejected_sigs = {(i['kind'], i['key'], checks.norm(i['label']), 'Excluded' in i['flags'])
+                         for i in store.items(pid, 'rejected')}
+        otype = origin_type or ('client_message' if kind == 'message' else 'developer_entry' if kind == 'interview' else 'client_answer')
+        contrib = checks.clean(contributor, 120) or ''
         added = 0
+        now_t = time.time()
         for f in findings:
             sig = (f['kind'], f['key'], checks.norm(f['label']), 'Excluded' in f['flags'])
-            if sig in seen:
+            if sig in rejected_sigs:
                 continue
-            seen.add(sig)
+            match = next((e for e in existing if checks.same_requirement(f, e)), None)
+            if match:
+                links_list = list(match.get('linked_sources') or [])
+                if match['answer_id'] != answer_id and not any(
+                        ls.get('answer_id') == answer_id and checks.norm(ls.get('quote', '')) == checks.norm(f.get('quote', ''))
+                        for ls in links_list):
+                    links_list.append({
+                        'answer_id': answer_id, 'source': SOURCES[kind], 'origin_type': otype,
+                        'contributor': contrib, 'quote': f['quote'], 'created': utc(now_t),
+                    })
+                    match['linked_sources'] = links_list
+                    store.run('UPDATE queue_items SET linked_sources=? WHERE id=?', json.dumps(links_list), match['id'])
+                    store.log(pid, 'Source linked to existing requirement', match['source'], SOURCES[kind], f'R{match["id"]}', SOURCES[kind], 'Deduplicated')
+                continue
             added += 1
-            store.insert('queue_items', project_id=pid, answer_id=answer_id, kind=f['kind'], slot=f['slot'], key=f['key'],
-                         label=f['label'], original=None, quote=f['quote'], flags=json.dumps(f['flags']), question=f['question'],
-                         source=SOURCES[kind], engine=engine, status='pending', created=time.time())
+            nid = store.insert('queue_items', project_id=pid, answer_id=answer_id, kind=f['kind'], slot=f['slot'], key=f['key'],
+                               label=f['label'], original=None, quote=f['quote'], flags=json.dumps(f['flags']), question=f['question'],
+                               source=SOURCES[kind], engine=engine, status='pending', created=now_t,
+                               origin_type=otype, contributor=contrib, linked_sources='[]', revision=1)
+            existing.append({**f, 'id': nid, 'answer_id': answer_id, 'source': SOURCES[kind], 'linked_sources': [], 'origin_type': otype, 'status': 'pending'})
         return added
 
     def ai_limit():
@@ -167,7 +186,9 @@ def create_app(db=None):
     def view(pid):
         p = store.one('SELECT * FROM projects WHERE id=?', pid)
         sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=? ORDER BY id', pid)}
-        items = store.items(pid, 'accepted', 'pending')
+        all_rows = store.items(pid, 'accepted', 'pending', 'superseded')
+        by_id = {r['id']: r for r in all_rows}
+        items = [r for r in all_rows if r['status'] in ('accepted', 'pending')]
         accepted = [i for i in items if i['status'] == 'accepted']
         hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
                  'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
@@ -184,15 +205,55 @@ def create_app(db=None):
             needs_exact_date = (i['slot'] == 14 and i['kind'] == 'requirement'
                                 and checks.is_relative_timeline((i['label'] or '') + ' ' + (i['quote'] or '')))
             item_hist = [h for h in hist if h['rid'] == rid]
+            otype = i.get('origin_type') or ('client_message' if i['source'] == 'Client Message' else 'developer_entry' if i['source'] == 'Interview Answer' else 'client_answer')
+            if i['status'] == 'pending':
+                status_color = 'orange'
+            elif i['kind'] != 'requirement' or clash:
+                status_color = 'red'
+            elif otype == 'developer_entry':
+                status_color = 'purple'
+            elif otype == 'client_answer':
+                status_color = 'blue'
+            else:
+                status_color = 'green'
+            revs = []
+            cur_sup = i.get('supersedes_id')
+            seen_sup = set()
+            while cur_sup and cur_sup in by_id and cur_sup not in seen_sup:
+                seen_sup.add(cur_sup)
+                prev_r = by_id[cur_sup]
+                revs.append({
+                    'id': prev_r['id'], 'rid': f'R{prev_r["id"]}', 'revision': prev_r.get('revision') or 1,
+                    'label': prev_r['label'], 'quote': prev_r['quote'], 'source': prev_r['source'],
+                    'approver': prev_r.get('decided_by') or '', 'decided_at': utc(prev_r.get('decided')) if prev_r.get('decided') else '',
+                })
+                cur_sup = prev_r.get('supersedes_id')
+            reapproval_pending = any(p_it.get('supersedes_id') == i['id'] for p_it in items if p_it['status'] == 'pending')
+            clean_lbl = checks.clean_repeated(i['label'])
+            val_disp = re.sub(r'^[^:]{1,40}:\s*', '', clean_lbl) or '—'
+            if 'Excluded' in i['flags'] and not val_disp.lower().startswith('excluded'):
+                val_disp = 'Excluded: ' + val_disp
             return {'id': i['id'], 'rid': rid, 'kind': i['kind'], 'key': i['key'], 'slot': i['slot'],
-                    'label': checks.clean_repeated(i['label']),
+                    'label': clean_lbl, 'value_display': val_disp,
+                    'priority': checks.PRIORITY_SLOTS.get(i['slot'], 'P3'),
+                    'question_label': i.get('question') or a.get('question') or checks.RULE_QUESTIONS.get(i['slot'], ''),
                     'original': i['original'], 'quote': i['quote'], 'flags': i['flags'], 'question': i['question'],
-                    'src': i['source'], 'engine': i['engine'], 'st': a.get('text', ''), 'asked': a.get('question') or '',
+                    'src': i['source'], 'origin_type': otype, 'status': i['status'], 'status_color': status_color,
+                    'contributor': i.get('contributor') or a.get('contributor') or ('Developer' if otype == 'developer_entry' else 'Client'),
+                    'approver': i.get('decided_by') or '', 'created_at': utc(i.get('created')),
+                    'decided_at': utc(i['decided']) if i.get('decided') else '',
+                    'revision': i.get('revision') or 1, 'supersedes_id': i.get('supersedes_id'),
+                    'reapproval_pending': reapproval_pending, 'revisions': revs,
+                    'linked_sources': i.get('linked_sources') or [],
+                    'engine': i['engine'], 'st': a.get('text', ''), 'asked': a.get('question') or '',
                     'cls': 'C' if i['kind'] == 'requirement' else 'U',
                     'note': i['note'], 'needs_exact_date': needs_exact_date,
                     'why': checks.WHY_IMPORTANT.get(i['slot'], ''), 'history': item_hist,
                     'clash': [{'id': o['id'], 'label': o['label'], 'status': o['status']} for o in clash]}
         messages = [{'label': SOURCES[a['kind']] + (': ' + a['question'] if a['question'] else ''), 'text': a['text'],
+                     'kind': a['kind'], 'entry_role': a.get('entry_role') or ('client_message' if a['kind'] == 'message' else 'developer_entry' if a['kind'] == 'interview' else 'client_answer'),
+                     'contributor': a.get('contributor') or ('Developer' if a.get('entry_role') == 'developer_entry' or a['kind'] == 'interview' else 'Client'),
+                     'question': a.get('question') or '',
                      't': time.strftime('%d %b %H:%M UTC', time.gmtime(a['created']))}
                     for a in sources.values() if a['kind'] != 'message']
         links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
@@ -209,6 +270,7 @@ def create_app(db=None):
         return {'id': pid, 'name': p['name'], 'version': p['version'], 'state': st_obj,
                 'text': message_of(pid), 'accepted': [shape(i) for i in accepted],
                 'pending': [shape(i) for i in items if i['status'] == 'pending'],
+                'not_needed': json.loads(p.get('not_needed_slots') or '[]'),
                 'messages': messages, 'history': hist, 'links': links, 'alerts': alerts, 'change_requests': crs,
                 **signoff_view(pid, items)}
 
@@ -440,11 +502,17 @@ def create_app(db=None):
             abort(400, 'Unknown source type.')
         text = text_of(d)
         question, qid = checks.clean(d.get('question'), 300), checks.clean(d.get('qid'), 30)
+        entry_role = d.get('entry_role') if d.get('entry_role') in ('client_message', 'client_answer', 'developer_entry') else (
+            'client_message' if kind == 'message' else 'developer_entry' if kind == 'interview' else 'client_answer'
+        )
+        default_contrib = g.user['username'] if entry_role == 'developer_entry' else 'Client'
+        contributor = checks.clean(d.get('contributor'), 120) or default_contrib
         if kind == 'message' and message_of(pid) not in ('', text):
             abort(409, 'This project already has a client message. Use Reply Merge, or create a new project.')
         # The person's words are saved before any AI call, so they are never lost.
         row = store.one('SELECT id FROM answers WHERE project_id=? AND kind=? AND text=? AND qid=?', pid, kind, text, qid)
-        aid = row['id'] if row else store.insert('answers', project_id=pid, kind=kind, question=question, qid=qid, text=text, created=time.time())
+        aid = row['id'] if row else store.insert('answers', project_id=pid, kind=kind, question=question, qid=qid, text=text,
+                                                 created=time.time(), contributor=contributor, entry_role=entry_role)
         if not row:
             store.log(pid, SOURCES[kind] + ' received', next_=text[:80], src=SOURCES[kind], status='Saved')
         if qid:  # a changed interview answer withdraws the earlier, still-unapproved proposals
@@ -469,10 +537,15 @@ def create_app(db=None):
             slot = d.get('slot') if type(d.get('slot')) is int and 0 <= d['slot'] <= 15 else None
             if not found and slot is not None:
                 found = [checks.from_answer(slot, text)]
+            # If the user answered a slot previously marked "Not needed", restore that slot automatically.
+            nn = json.loads(p.get('not_needed_slots') or '[]')
+            answered_slots = {f['slot'] for f in found}
+            if any(s in nn for s in answered_slots):
+                store.run('UPDATE projects SET not_needed_slots=? WHERE id=?', json.dumps([s for s in nn if s not in answered_slots]), pid)
         if kind == 'interview':
             for f in found:
                 f['quote'] = text
-        added = add_findings(pid, aid, kind, engine, found)
+        added = add_findings(pid, aid, kind, engine, found, origin_type=entry_role, contributor=contributor)
         return jsonify(project=view(pid), added=added, dropped=dropped, note=note, cached=cached,
                        ai_error=ai_error, gemini_status=ai.status())
 
@@ -491,22 +564,46 @@ def create_app(db=None):
             label = raw_label if re.match(r'^[^:]{1,40}: ', raw_label) else prefix + raw_label
             label = checks.clean_repeated(label)
             new_key = checks.key_for(item['slot'], checks.value_of(label))
-            store.run('UPDATE queue_items SET label=?,key=?,original=COALESCE(original,label) WHERE id=?', label, new_key, iid)
-            evt = 'Requirement edited' if item['status'] == 'accepted' else 'Proposal edited'
-            store.log(pid, evt, item['label'], label, rid, item['source'], 'Edited by user')
+            if item['status'] == 'accepted':
+                # Material edits to approved requirements preserve the previous version and require reapproval.
+                material = checks.norm(checks.value_of(label)) != checks.norm(checks.value_of(item['label']))
+                if material:
+                    new_id = store.insert(
+                        'queue_items', project_id=pid, answer_id=item['answer_id'], kind=item['kind'], slot=item['slot'],
+                        key=new_key, label=label, original=item['label'], quote=item['quote'], flags=json.dumps(item['flags']),
+                        question=item['question'], source=item['source'], engine=item['engine'], status='pending',
+                        created=time.time(), origin_type=item.get('origin_type') or 'client_message',
+                        contributor=item.get('contributor') or '', linked_sources=json.dumps(item.get('linked_sources') or []),
+                        revision=(item.get('revision') or 1) + 1, supersedes_id=iid,
+                        note='Material edit awaiting reapproval'
+                    )
+                    store.log(pid, 'Edited revision queued for reapproval', item['label'], label, f'R{new_id}', item['source'], 'Awaiting reapproval')
+                else:
+                    store.run('UPDATE queue_items SET label=?,key=?,original=COALESCE(original,label) WHERE id=?', label, new_key, iid)
+                    store.log(pid, 'Requirement wording normalized', item['label'], label, rid, item['source'], 'Edited by user')
+            else:
+                store.run('UPDATE queue_items SET label=?,key=?,original=COALESCE(original,label) WHERE id=?', label, new_key, iid)
+                store.log(pid, 'Proposal edited', item['label'], label, rid, item['source'], 'Edited by user')
         elif action == 'reject':
-            store.run("UPDATE queue_items SET status='rejected',decided=? WHERE id=?", time.time(), iid)
+            store.run("UPDATE queue_items SET status='rejected',decided=?,decided_by=? WHERE id=?", time.time(), g.user['username'], iid)
             store.log(pid, 'Change rejected', '—', item['label'], rid, item['source'], 'Rejected by user')
         elif action == 'accept':
             if item['status'] != 'pending':
                 abort(400, 'Already decided.')
-            clash = [o for o in store.items(pid, 'accepted') if checks.conflicts(item, o)]
+            sup_id = item.get('supersedes_id')
+            clash = [o for o in store.items(pid, 'accepted') if o['id'] != sup_id and checks.conflicts(item, o)]
             if clash and d.get('replace') is not True:
                 return jsonify(error='This contradicts an approved item.', conflict=[o['label'] for o in clash]), 409
+            now_t = time.time()
+            if sup_id:
+                prev_item = store.one('SELECT * FROM queue_items WHERE id=? AND project_id=? AND status=?', sup_id, pid, 'accepted')
+                if prev_item:
+                    store.run("UPDATE queue_items SET status='superseded',decided=? WHERE id=?", now_t, sup_id)
+                    store.log(pid, 'Previous revision superseded', prev_item['label'], item['label'], f'R{sup_id}', item['source'], 'Replaced by edited revision')
             for o in clash:
-                store.run("UPDATE queue_items SET status='superseded',decided=? WHERE id=?", time.time(), o['id'])
+                store.run("UPDATE queue_items SET status='superseded',decided=? WHERE id=?", now_t, o['id'])
                 store.log(pid, 'Approved item replaced', o['label'], item['label'], f'R{o["id"]}', item['source'], 'Replaced by user')
-            store.run("UPDATE queue_items SET status='accepted',decided=?,decided_by=? WHERE id=?", time.time(), g.user['username'], iid)
+            store.run("UPDATE queue_items SET status='accepted',decided=?,decided_by=? WHERE id=?", now_t, g.user['username'], iid)
             for old in (item['ref'] or '').split(','):  # the approved answer closes the vague wording it was asked about
                 if old:
                     store.run("UPDATE queue_items SET status='superseded' WHERE id=? AND project_id=? AND kind='unclear'", int(old), pid)
@@ -718,7 +815,7 @@ def create_app(db=None):
                                        it.get('key') or checks.key_for(int(it.get('slot', 4)), it['label']),
                                        it['label'], it.get('quote') or cr['message'][:120])
                         for it in json.loads(cr['items_json'])]
-            add_findings(pid, aid, 'change', 'client', findings)
+            add_findings(pid, aid, 'change', 'client', findings, origin_type='client_answer', contributor=signer_name or 'Client')
             store.log(pid, 'Change request approved by client', next_=f'+{cr["delta_hours"]}h ({cr["currency"]}{cr["delta_cost"]})',
                       src='Change Request', status='Awaiting developer acceptance')
         else:
@@ -749,11 +846,14 @@ def create_app(db=None):
         accepted = [i for i in items if i['status'] == 'accepted']
         asked = [a['question'] for a in store.all("SELECT question FROM answers WHERE project_id=? AND question!=''", pid)]
         answered = [a['text'] for a in store.all("SELECT text FROM answers WHERE project_id=? AND kind!='message'", pid)]
+        not_needed = json.loads(p.get('not_needed_slots') or '[]')
         msg = message_of(pid)
         context = {
             'project': p['name'],
             'message': msg,
             'approved': [i['label'] for i in accepted],
+            'pending': [i['label'] for i in items if i['status'] == 'pending'],
+            'not_needed': [checks.SLOT_NAMES[s] for s in not_needed if 0 <= s <= 15],
             'already_answered': asked + answered,
         }
         raw_qs, gemini_ok, ai_error = [], False, None
@@ -765,10 +865,36 @@ def create_app(db=None):
             except (ai.Unavailable, HTTPException) as e:
                 raw_qs, gemini_ok = [], False
                 ai_error = ai_err_info(e)
-        res = checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=5)
+        res = checks.filter_questions(raw_qs, msg, items, asked + answered, gemini_ok=gemini_ok, max_q=8, not_needed=not_needed)
         res['ai_error'] = ai_error
         res['gemini_status'] = ai.status()
         return jsonify(res)
+
+    @app.post('/api/projects/<int:pid>/questions/not-needed')
+    @owned
+    def mark_not_needed(p):
+        d, pid = body(), p['id']
+        slot = d.get('slot')
+        flag = bool(d.get('not_needed', True))
+        if type(slot) is not int or not 0 <= slot <= 15:
+            abort(400, 'Invalid question slot.')
+        nn = list(dict.fromkeys(json.loads(p.get('not_needed_slots') or '[]')))
+        if flag:
+            items = store.items(pid, 'accepted', 'pending')
+            if any(i['slot'] == slot and (i['status'] == 'accepted' or i['kind'] == 'requirement') for i in items):
+                abort(400, 'Answered or approved requirements cannot be moved to Not needed.')
+            q_text = checks.norm(checks.RULE_QUESTIONS.get(slot, ''))
+            ans_rows = store.all("SELECT question, text FROM answers WHERE project_id=? AND kind!='message'", pid)
+            if any(q_text and q_text[:30] in checks.norm(a.get('question') or '') for a in ans_rows):
+                abort(400, 'Answered questions cannot be moved to Not needed.')
+            if slot not in nn:
+                nn.append(slot)
+            store.log(pid, 'Question marked Not needed', checks.SLOT_NAMES[slot], 'Not needed', '—', 'Questions', 'Hidden (restorable)')
+        else:
+            nn = [s for s in nn if s != slot]
+            store.log(pid, 'Question restored from Not needed', 'Not needed', checks.SLOT_NAMES[slot], '—', 'Questions', 'Restored')
+        store.run('UPDATE projects SET not_needed_slots=? WHERE id=?', json.dumps(nn), pid)
+        return jsonify(project=view(pid))
 
     # ---------- client links ----------
     def digest(token):
@@ -841,8 +967,9 @@ def create_app(db=None):
             if not got:
                 continue
             a, found = got
-            aid = store.insert('answers', project_id=pid, kind='link', question=q['text'], qid='', text=a, created=time.time())
-            if add_findings(pid, aid, 'link', 'client', [found]) and q.get('ref') and found['kind'] == 'requirement':
+            aid = store.insert('answers', project_id=pid, kind='link', question=q['text'], qid='', text=a,
+                               created=time.time(), contributor='Client (via link)', entry_role='client_answer')
+            if add_findings(pid, aid, 'link', 'client', [found], origin_type='client_answer', contributor='Client (via link)') and q.get('ref') and found['kind'] == 'requirement':
                 store.run('UPDATE queue_items SET ref=? WHERE project_id=? AND answer_id=?', q['ref'], pid, aid)
             store.log(pid, 'Client Link Answer received', next_=a[:80], src='Client Link Answer', status='Awaiting review')
         return jsonify(ok=True)
@@ -983,7 +1110,8 @@ def create_app(db=None):
                              note, now, l['id'], pid):
                 store.insert('queue_items', project_id=pid, kind='unclear', slot=0, key=f'signoff:{l["id"]}', label=l['text'],
                              quote='', flags='[]', question='', source='Sign-off', engine='client', status='pending',
-                             note=note, created=now)
+                             note=note, created=now, origin_type='client_answer', contributor=signer_name or 'Client',
+                             linked_sources='[]', revision=1)
         store.log(pid, 'Sign-off submitted', src='Sign-off', status='Recorded')
         return jsonify(ok=True, record=rec_obj)
 

@@ -512,6 +512,44 @@ RULE_QUESTIONS = {
     15: 'Who is responsible for domain, hosting, and final content approvals?',
 }
 
+RULE_SUGGESTIONS = {
+    0: ['Business / Brochure Website', 'Web Application / Dashboard', 'E-commerce Store', 'Mobile App'],
+    1: ['Generate leads and enquiries', 'Showcase work / information', 'Sell products or take bookings', 'Manage internal users & data'],
+    2: ['Local retail customers', 'Business / B2B clients', 'Students / learners', 'General public visitors'],
+    3: ['Home, About, Contact', 'Home, About, Services, Contact', 'Home, Catalog, Detail, Contact', 'Home, Dashboard, Profile, Settings'],
+    4: ['Contact form & enquiry alerts', 'Online ordering & checkout', 'Booking / appointment calendar', 'Search, filters & admin panel'],
+    5: ['Clean minimal light theme', 'Modern dark sleek style', 'Bold & colourful showcase', 'Classic corporate layout'],
+    6: ['Client will supply logo & brand colours', 'Minimal logo & palette needed', 'Match existing social pages'],
+    7: ['Client will provide all text', 'Developer drafts copy, client reviews', 'Reuse content from old site'],
+    8: ['Client will provide photos/videos', 'Use clean stock photos temporarily', 'Developer handles graphics & icons'],
+    9: ['Public visitors + single admin', 'Customers + staff roles', 'Guests only (no user accounts)'],
+    10: ['No login needed (public site)', 'Email & password sign-in', 'Admin-only login'],
+    11: ['None needed in v1', 'Email notifications only', 'Payment gateway + maps'],
+    12: ['No preference (developer recommends)', 'Python / Flask + SQLite', 'Static HTML/CSS/JS'],
+    13: ['Under ₹25,000', '₹25,000 – ₹75,000', '₹75,000 – ₹2,00,000', 'Flexible based on scope'],
+    14: ['Within 2 weeks', 'Within 1 month', 'Specific calendar date (YYYY-MM-DD)'],
+    15: ['Client provides domain & approvals', 'Developer deploys, client tests', 'Shared ownership'],
+}
+
+def same_requirement(a, b):
+    """True when two non-conflicting findings represent the same unique requirement."""
+    if a.get('kind') != b.get('kind'):
+        return False
+    if ('Excluded' in a.get('flags', [])) != ('Excluded' in b.get('flags', [])):
+        return False
+    if conflicts(a, b):
+        return False
+    na, nb = norm(a.get('label', '')), norm(b.get('label', ''))
+    if na and na == nb and a.get('slot') == b.get('slot'):
+        return True
+    va, vb = value_of(a.get('label', '')), value_of(b.get('label', ''))
+    if a.get('key') and a.get('key') == b.get('key') and a.get('slot') == b.get('slot'):
+        if va and va == vb:
+            return True
+        if b.get('engine') != 'client' and va and vb and (va in vb or vb in va):
+            return True
+    return False
+
 _RELATIVE_TIME_RE = re.compile(
     r'\b(next week|this week|next month|this month|tomorrow|tonight|end of (?:the )?(?:week|month)|'
     r'soon|asap|quickly|fast|urgently|urgent|in a week|in \d+(?:-\d+)? (?:days?|weeks?|months?)|'
@@ -555,18 +593,20 @@ def _tokens(text):
             'from', 'they', 'there', 'project', 'like', 'want', 'need', 'does', 'into', 'for', 'the', 'and'}
     return {w for w in re.findall(r'[a-z0-9]+', norm(text)) if len(w) > 2 and w not in stop}
 
-def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True, max_q=5):
-    """Enforce the 6 smart question rules: context, missing-only, dedupe, no assumptions, P1-P3, rule fallback."""
+def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True, max_q=8, not_needed=()):
+    """Enforce question rules: full context, missing-only, dedupe, no assumptions, P1-P3, suggestions, rule fallback."""
     accepted = [i for i in items if i.get('status') == 'accepted']
     rel_deadline = any(
         i.get('slot') == 14 and i.get('kind') == 'requirement' and is_relative_timeline(i.get('label', '') + ' ' + i.get('quote', ''))
         for i in accepted
     )
     unclear_slots = {i['slot'] for i in items if i.get('kind') in ('unclear', 'contradiction')}
+    not_needed_set = {int(s) for s in (not_needed or []) if isinstance(s, int) or str(s).isdigit()}
     settled_slots = {
         i['slot'] for i in accepted
         if i.get('kind') == 'requirement' and not (i['slot'] == 14 and rel_deadline) and i['slot'] not in unclear_slots
     }
+    skip_slots = settled_slots | not_needed_set
     allowed_context = ' '.join(
         [message or ''] + [f"{i.get('label', '')} {i.get('quote', '')}" for i in items]
     )
@@ -585,11 +625,11 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
     seen_slots = set()
     seen_tokens = []
 
-    def add_q(q_text, slot, why, mode_label):
+    def add_q(q_text, slot, why, mode_label, suggestions=None):
         q_clean = clean(q_text, 280)
         if not q_clean or not (0 <= slot <= 15):
             return False
-        if slot in settled_slots:
+        if slot in skip_slots:
             return False
         if slot in seen_slots:
             return False
@@ -601,12 +641,16 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
         prio = PRIORITY_SLOTS.get(slot, 'P3')
         if slot == 14 and rel_deadline:
             prio = 'P1'
+        sugs = [clean(s, 100) for s in (suggestions or [])[:4] if isinstance(s, str) and clean(s, 100)]
+        if not sugs:
+            sugs = RULE_SUGGESTIONS.get(slot, [])[:4]
         out.append({
             'question': q_clean,
             'slot': slot,
             'category': SLOT_NAMES[slot],
             'priority': prio,
             'why': clean(why, 240) or WHY_IMPORTANT.get(slot, ''),
+            'suggestions': sugs,
             'source_mode': mode_label,
         })
         seen_slots.add(slot)
@@ -614,7 +658,7 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
         return True
 
     if gemini_ok and isinstance(raw_qs, list):
-        for rq in raw_qs[:10]:
+        for rq in raw_qs[:12]:
             if not isinstance(rq, dict):
                 continue
             cat = rq.get('category')
@@ -622,21 +666,21 @@ def filter_questions(raw_qs, message, items, already_answered=(), gemini_ok=True
             q_txt = rq.get('question', '')
             if not (0 <= slot <= 15) or _assumes_unconfirmed(q_txt, allowed_context):
                 continue
-            add_q(q_txt, slot, rq.get('why', ''), 'Gemini AI')
+            add_q(q_txt, slot, rq.get('why', ''), 'Gemini AI', rq.get('suggestions'))
 
-    # Rule Mode fallback: cover any missing high/medium-priority slots (or all if Gemini failed/empty)
-    ordered_slots = [1, 3, 4, 14, 13, 0, 5, 7, 8, 9, 10, 11, 15, 2, 6, 12]
+    # Basic / Rule Mode fallback: always consider Goal(1), Pages(3), Features(4), Budget(13), Deadline(14) + other open slots
+    ordered_slots = [1, 3, 4, 13, 14, 0, 5, 7, 8, 9, 10, 11, 15, 2, 6, 12]
     for slot in ordered_slots:
         if len(out) >= max_q:
             break
-        if slot in settled_slots or slot in seen_slots:
+        if slot in skip_slots or slot in seen_slots:
             continue
         q_txt = RULE_QUESTIONS[slot]
         if slot == 14 and rel_deadline:
             rel_item = next((i for i in accepted if i.get('slot') == 14 and is_relative_timeline(i.get('label', ''))), None)
             quoted = rel_item.get('quote') or rel_item.get('label', '') if rel_item else 'relative timing'
             q_txt = f'What is the exact target launch date (YYYY-MM-DD) instead of “{clean(quoted, 50)}”?'
-        add_q(q_txt, slot, WHY_IMPORTANT.get(slot, ''), 'Rule Mode')
+        add_q(q_txt, slot, WHY_IMPORTANT.get(slot, ''), 'Rule Mode', RULE_SUGGESTIONS.get(slot, []))
 
     prio_rank = {'P1': 0, 'P2': 1, 'P3': 2}
     out.sort(key=lambda x: (prio_rank.get(x['priority'], 2), x['slot']))

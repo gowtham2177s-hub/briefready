@@ -174,19 +174,24 @@ class AdvancedFeatures(Base):
         proj = c.get(f'/api/projects/{pid}').get_json()
         dl = next(i for i in proj['accepted'] if i['slot'] == 14)
         self.assertTrue(dl['needs_exact_date'])
-        # Edit accepted color label with duplicate words & update accepted deadline to exact date
+        # Propose edits on approved items: material edits preserve original until reapproved
         col = next(i for i in proj['accepted'] if i['slot'] == 5)
         self.send(c, 'post', f'/api/projects/{pid}/items/{col["id"]}', action='edit',
                   label='Design Preferences: blue and white colour scheme')
         self.send(c, 'post', f'/api/projects/{pid}/items/{dl["id"]}', action='edit',
                   label='Deadline and Timeline: by 2026-08-15')
+        mid = c.get(f'/api/projects/{pid}').get_json()
+        self.assertEqual(len(mid['pending']), 2)
+        for p_rev in mid['pending']:
+            self.decide(c, pid, p_rev['id'], 'accept')
         after = c.get(f'/api/projects/{pid}').get_json()
-        col_after = next(i for i in after['accepted'] if i['id'] == col['id'])
-        dl_after = next(i for i in after['accepted'] if i['id'] == dl['id'])
+        col_after = next(i for i in after['accepted'] if i['slot'] == 5)
+        dl_after = next(i for i in after['accepted'] if i['slot'] == 14)
         self.assertEqual(col_after['label'], 'Design Preferences: blue and white')
         self.assertEqual(col_after['quote'], 'blue and white colour scheme')
         self.assertFalse(dl_after['needs_exact_date'])
-        self.assertTrue(any(h['type'] == 'Requirement edited' for h in dl_after['history']))
+        self.assertTrue(len(dl_after['revisions']) >= 1)
+        self.assertTrue(any(h['type'] == 'Previous revision superseded' for h in after['history']))
 
     def test_smart_questions_filtering_priorities_and_rule_fallback(self):
         c = self.client('asha')

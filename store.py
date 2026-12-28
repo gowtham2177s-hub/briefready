@@ -35,9 +35,28 @@ class Store:
             for column in ('first_name TEXT', 'last_name TEXT', 'age INT', 'dob TEXT', 'address TEXT', 'email TEXT'):
                 if column.split()[0] not in u_have:
                     con.execute('ALTER TABLE users ADD COLUMN ' + column)
-            for table, column in (('queue_items', 'decided_by TEXT'), ('queue_items', 'ref TEXT'), ('queue_items', 'note TEXT')):
+            for table, column in (
+                ('projects', 'not_needed_slots TEXT'),
+                ('answers', 'contributor TEXT'),
+                ('answers', 'entry_role TEXT'),
+                ('queue_items', 'decided_by TEXT'),
+                ('queue_items', 'ref TEXT'),
+                ('queue_items', 'note TEXT'),
+                ('queue_items', 'origin_type TEXT'),
+                ('queue_items', 'contributor TEXT'),
+                ('queue_items', 'linked_sources TEXT'),
+                ('queue_items', 'revision INT'),
+                ('queue_items', 'supersedes_id INT'),
+            ):
                 if column.split()[0] not in {r[1] for r in con.execute(f'PRAGMA table_info({table})')}:
                     con.execute(f'ALTER TABLE {table} ADD COLUMN {column}')
+            con.execute("UPDATE queue_items SET origin_type='client_message' WHERE origin_type IS NULL AND source='Client Message'")
+            con.execute("UPDATE queue_items SET origin_type='developer_entry' WHERE origin_type IS NULL AND source IN ('Interview Answer','Developer Entry')")
+            con.execute("UPDATE queue_items SET origin_type='client_answer' WHERE origin_type IS NULL AND source IN ('Client Link Answer','Reply Merge','Change Request','Sign-off')")
+            con.execute("UPDATE queue_items SET origin_type='client_message' WHERE origin_type IS NULL")
+            con.execute("UPDATE queue_items SET linked_sources='[]' WHERE linked_sources IS NULL")
+            con.execute("UPDATE queue_items SET revision=1 WHERE revision IS NULL")
+            con.execute("UPDATE projects SET not_needed_slots='[]' WHERE not_needed_slots IS NULL")
         con.close()
 
     def _do(self, sql, args, fetch):
@@ -73,6 +92,7 @@ class Store:
         rows = self.all(f'SELECT * FROM queue_items WHERE project_id=? AND status IN ({marks}) ORDER BY id', pid, *statuses)
         for r in rows:
             r['flags'] = json.loads(r['flags'])
+            r['linked_sources'] = json.loads(r.get('linked_sources') or '[]')
         return rows
 
     def delete_project(self, pid):

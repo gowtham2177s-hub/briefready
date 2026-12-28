@@ -1194,6 +1194,87 @@ details.priv-details p { margin: 8px 0 0; }
   border-color: var(--border-strong);
 }
 
+/* Phase 2: Requirements Status Colors, Counters, Priority Groups & Question Chips */
+.req-counters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.req-counter {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.req-counter strong {
+  display: block;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.req-counter.c-green strong { color: var(--ok-fg); }
+.req-counter.c-orange strong { color: var(--warn-fg); }
+.req-counter.c-red strong { color: var(--err-fg); }
+
+.b.st-green { color: #047857; background: rgba(16, 185, 129, 0.13); border-color: rgba(16, 185, 129, 0.35); }
+.b.st-blue { color: #1d4ed8; background: rgba(59, 130, 246, 0.13); border-color: rgba(59, 130, 246, 0.35); }
+.b.st-purple { color: #6d28d9; background: rgba(139, 92, 246, 0.13); border-color: rgba(139, 92, 246, 0.35); }
+.b.st-orange { color: #b45309; background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.38); }
+.b.st-red { color: #be123c; background: rgba(244, 63, 94, 0.13); border-color: rgba(244, 63, 94, 0.35); }
+:root[data-theme="dark"] .b.st-green { color: #34d399; }
+:root[data-theme="dark"] .b.st-blue { color: #60a5fa; }
+:root[data-theme="dark"] .b.st-purple { color: #c084fc; }
+:root[data-theme="dark"] .b.st-orange { color: #fbbf24; }
+:root[data-theme="dark"] .b.st-red { color: #fb7185; }
+
+.req-row-sum {
+  display: grid;
+  grid-template-columns: 1.4fr 1.6fr 1.2fr auto auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+.req-group {
+  margin-bottom: 14px;
+}
+.req-group > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin: 12px 0 8px;
+}
+.sug-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sug-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.sug-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+@media (max-width: 720px) {
+  .req-row-sum {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .req-counters {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media print {
   body, .app-shell, .main-pane, .right-pane, .rp-scroll {
     height: auto !important;
