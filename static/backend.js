@@ -285,7 +285,7 @@ window.questionsTab=()=>{
       <div class="row"><label class="sm">Expires <select id="qDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label><button type="button" id="makeLinkBtn" class="p" onclick="makeLinkFromQuestions()">Create client link</button></div>
     </div>
     ${S.linkUrl?`<div class="it" style="margin-top:10px;border-color:var(--ok-bd)"><b>Shareable link:</b><div style="margin:4px 0;word-break:break-all"><a href="${esc(S.linkUrl)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(S.linkUrl)}</a></div><div class="row"><button type="button" onclick="copy(S.linkUrl,'Link copied')">Copy link</button><button type="button" class="p" onclick="window.open(S.linkUrl,'_blank','noopener')">Open</button><button type="button" onclick="copyInvite(S.linkUrl,'link')">Copy invite message</button></div></div>`:''}
-    ${S.links&&S.links.length?`<div style="margin-top:10px"><div class="sm" style="font-weight:700;margin-bottom:4px">Client link status</div>${S.links.map(l=>`<div class="it sm" style="margin-bottom:6px">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button type="button" onclick="revoke(${l.id})">Revoke</button>`:''}</div>`).join('')}</div>`:''}
+    ${S.links&&S.links.length?`<div style="margin-top:10px"><div class="sm" style="font-weight:700;margin-bottom:4px">Client link status</div>${S.links.map(l=>`<div class="it sm" style="margin-bottom:6px">${l.count} question(s) · ${l.revoked?'Revoked':l.expired?'Expired':(l.submitted?'':'Waiting for client · ')+'Active until '+new Date(l.expires*1000).toLocaleString()} ${!l.revoked&&!l.expired?`<button type="button" onclick="revoke(${l.id})">Revoke</button>`:''}${l.submitted?`<div style="margin-top:6px"><b style="color:#067a55">✓ Client submitted the form successfully</b> · ${esc(l.submitted)} <button type="button" class="p" onclick="goApprove()">Review &amp; approve answers</button></div>`:''}</div>`).join('')}</div>`:''}
   </div>`;
   const qCards=qs.length?qs.map((q,idx)=>{
     const sugs=(q.suggestions&&q.suggestions.length)?`<div class="sug-row">${q.suggestions.map((sg,si)=>`<button type="button" class="sug-chip" onclick="pickQuestionSuggestion(${idx},${si})">${esc(sg)}</button>`).join('')}</div>`:'';
@@ -583,7 +583,7 @@ const signCard=()=>{
     ${S.changes&&S.changes.length?`<h3 class="gh">Changed after sign-off</h3><p class="sm">Approve changes, then send a new sign-off.</p>${S.changes.map(c=>`<div class="it sm"><b>Agreed:</b> ${esc(c.agreed)}<br><b>Now:</b> ${esc(c.now)}</div>`).join('')}`:''}
     <h3 class="gh">Sign-off status &amp; history</h3>
     ${S.signoffs&&S.signoffs.length?S.signoffs.map(s=>s.signed
-      ?`<details class="it sm" style="margin-top:8px"><summary>${bg('st-green','CONFIRMED')}Locked record · ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary><div class="req-body">${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${(s.record.lines||[]).map(l=>`<div><b>${l.ok?'Yes':'No'}:</b> ${esc(l.text)}${l.comment?' — '+esc(l.comment):''}</div>`).join('')}${(s.record.open||[]).map(o=>`<div class="sm">Not agreed: ${esc(o)}</div>`).join('')}</div></details>`
+      ?`<details open class="it sm" style="margin-top:8px"><summary>${bg('st-green','SUBMITTED')}Client filled the sign-off form successfully · ${esc(s.signed)}${s.record&&s.record.signer_name?' · '+esc(s.record.signer_name):''}</summary><div class="req-body">${s.record.signer_email?`<div><b>Email:</b> ${esc(s.record.signer_email)}</div>`:''}${(s.record.lines||[]).map(l=>`<div><b style="color:${l.ok?'#067a55':'#c0103c'}">Client said ${l.ok?'YES':'NO'}:</b> ${esc(l.text)}${l.comment?' — '+esc(l.comment):''}</div>`).join('')}${(s.record.open||[]).map(o=>`<div class="sm">Not agreed: ${esc(o)}</div>`).join('')}</div></details>`
       :`<div class="it sm" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div>${s.revoked?bg('X','REVOKED'):s.expired?bg('M','EXPIRED'):bg('st-orange','WAITING FOR CLIENT')}<span>${s.revoked?'Cancelled / revoked':s.expired?'Expired':'Active (expires '+esc(s.expires_at||'in 7 days')+')'}</span></div>${!s.revoked&&!s.expired?`<button type="button" onclick="revokeSign(${s.id})">Revoke</button>`:''}</div>`).join(''):'<p class="sm" style="margin:6px 0 0">No sign-off links created yet.</p>'}
   </div>`;
 };
@@ -950,4 +950,13 @@ $('#regf').onsubmit=e=>{
 };
 $('#demobtn').onclick=async()=>{const m=await api('/api/me');csrf=m.csrf;signIn('/api/login',{username:m.demo.username,password:m.demo.password})};
 enter().catch(()=>{$('#auth').hidden=false;$('#autherr').textContent='Cannot reach the server.'});
+// Look for new client submissions without a reload
+setInterval(async () => {
+  if (!S || !pid || document.hidden || !['q', 'rm', 'cl'].includes(S.tab) || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  try {
+    const r = await api('/api/projects/' + pid), p = r.project || r;
+    const sig = (l, s) => JSON.stringify([(l || []).map(x => x.submitted), (s || []).map(x => x.signed)]);
+    if (sig(p.links, p.signoffs) !== sig(S.links, S.signoffs)) { load(p, S.tab); toast('New reply from your client'); }
+  } catch (e) { /* try again later */ }
+}, 15000);
 })();

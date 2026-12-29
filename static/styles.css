@@ -1414,3 +1414,17 @@ details.sb-tools > summary:hover { background: var(--bg-hover); color: var(--tex
   .app-shell.right-open .right-pane { width: 100vw; height: 100vh; height: 100dvh; }
   .right-pane header, .right-pane [role="tablist"] { flex-wrap: wrap; height: auto; row-gap: 4px; }
 }
+
+details.req-card:not([open]) > summary::after { content: "Click here to see more information ▾"; display: block; margin: 6px 0 0 12px; font-size: 12px; font-weight: 600; color: #10a37f; }
+.tour-block { position: fixed; inset: 0; z-index: 9999; }
+.tour-ring { position: fixed; z-index: 10000; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,.66); pointer-events: none; }
+.tour-card { position: fixed; z-index: 10001; box-sizing: border-box; width: min(280px, calc(100vw - 20px)); background: #fff; color: #111; border-radius: 14px; padding: 14px 16px; font-size: 13.5px; line-height: 1.45; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.tour-card::before { content: ""; position: absolute; width: 14px; height: 14px; background: #fff; transform: rotate(45deg); }
+.tour-card[data-side="top"]::before { top: -7px; left: clamp(12px, calc(var(--notch) - 7px), calc(100% - 26px)); }
+.tour-card[data-side="bottom"]::before { bottom: -7px; left: clamp(12px, calc(var(--notch) - 7px), calc(100% - 26px)); }
+.tour-card[data-side="left"]::before { left: -7px; top: clamp(12px, calc(var(--notch) - 7px), calc(100% - 26px)); }
+.tour-card b { font-size: 15px; }
+.tour-card p { margin: 4px 0 12px; color: #444; }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; color: #777; font-size: 12px; }
+.tour-card button { margin-left: 8px; padding: 6px 16px; min-height: 0; border: 0; border-radius: 999px; background: transparent; color: #666; cursor: pointer; }
+.tour-card button.next { background: #0b7a62; color: #fff; font-weight: 600; }

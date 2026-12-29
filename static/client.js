@@ -39,13 +39,13 @@
   function showReceipt(projectName, rec) {
     receipt.innerHTML = '';
     const card = el(receipt, 'div', { className: 'card' });
-    el(card, 'span', { className: 'badge', textContent: 'CONFIRMED · LOCKED RECORD' });
+    el(card, 'span', { className: 'badge', textContent: 'SIGN-OFF SUBMITTED SUCCESSFULLY' });
     el(card, 'h2', { textContent: projectName + ' — Sign-off Receipt', style: 'margin-top:4px' });
     const meta = [rec.date ? 'Submitted: ' + rec.date : '', rec.signer_name ? 'Confirmed by: ' + rec.signer_name : '', rec.signer_email ? 'Email: ' + rec.signer_email : ''].filter(Boolean).join(' · ');
     if (meta) el(card, 'p', { className: 'lead', textContent: meta, style: 'margin-bottom:12px' });
     (rec.lines || []).forEach(l => {
       const row = el(card, 'div', { style: 'padding:8px 0;border-top:1px solid var(--bd)' });
-      el(row, 'span', { className: l.ok ? 'badge' : 'badge warn', textContent: l.ok ? 'CONFIRMED' : 'NEEDS CHANGE' });
+      el(row, 'span', { className: l.ok ? 'badge' : 'badge warn', textContent: l.ok ? 'AGREED' : 'NEEDS CHANGE' });
       el(row, 'div', { textContent: l.text, style: 'font-weight:600' });
       if (l.comment) el(row, 'div', { textContent: 'Comment: ' + l.comment, style: 'color:var(--mu);font-size:13px;margin-top:3px' });
     });
@@ -127,12 +127,12 @@
         const openBox = el(f, 'div', { className: 'card' });
         el(openBox, 'span', { className: 'badge warn', textContent: 'NOT AGREED YET' });
         el(openBox, 'h2', { textContent: 'Open points (will not be assumed)', style: 'margin-top:4px' });
-        d.open.forEach(t => el(openBox, 'p', { textContent: '• ' + t, style: 'margin:4px 0;color:var(--mu);font-size:13.5px' }));
+        d.open.forEach(t => { el(openBox, 'p', { textContent: '• ' + t, style: 'margin:10px 0 4px' }); el(openBox, 'textarea', { className: 'open-note', maxLength: 1000, placeholder: 'Write what you want (optional)' }); });
       }
       getBody = () => ({
         signer_name: nameIn.value.trim(),
         signer_email: emailIn.value.trim(),
-        answers: rows.map(r => ({ ok: r.yes.checked, comment: r.c.value }))
+        answers: rows.map(r => ({ ok: r.yes.checked, comment: r.c.value })), open_notes: [...document.querySelectorAll('.open-note')].map(n => n.value)
       });
     } else {
       add('p', 'We will not guess what vague words mean. Please choose a clear option or tell us in your own words.', 'lead');

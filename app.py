@@ -40,6 +40,10 @@ def secret_key(db):
         path.write_text(secrets.token_hex(32))
     return path.read_text().strip()
 
+def ist(t):
+    return time.strftime('%d %b %Y, %I:%M %p IST', time.gmtime(t + 19800))
+
+
 def create_app(db=None):
     db = db or default_db()
     store = Store(db)
@@ -183,6 +187,12 @@ def create_app(db=None):
         store.run('UPDATE projects SET ai_cache=? WHERE id=?', json.dumps(cache), project['id'])
         return found, False
 
+    for col in ('submitted REAL', 'reply TEXT'):
+        try:
+            store.run('ALTER TABLE client_links ADD COLUMN ' + col)
+        except Exception:
+            pass  # already added
+
     def view(pid):
         p = store.one('SELECT * FROM projects WHERE id=?', pid)
         sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=? ORDER BY id', pid)}
@@ -191,7 +201,7 @@ def create_app(db=None):
         items = [r for r in all_rows if r['status'] in ('accepted', 'pending')]
         accepted = [i for i in items if i['status'] == 'accepted']
         hist = [{'id': f'E{n}', 'type': h['type'], 'prev': h['prev'], 'next': h['next'], 'rid': h['rid'], 'src': h['src'],
-                 'status': h['status'], 't': time.strftime('%d %b %Y %H:%M UTC', time.gmtime(h['created']))}
+                 'status': h['status'], 't': ist(h['created'])}
                 for n, h in enumerate(store.all('SELECT * FROM history WHERE project_id=? ORDER BY id', pid), 1)]
         signoff_rows = store.all('SELECT * FROM signoffs WHERE project_id=? ORDER BY id DESC', pid)
         last_signed = max((s for s in signoff_rows if s['signed']), key=lambda s: s['signed'], default=None)
@@ -273,9 +283,9 @@ def create_app(db=None):
                      'kind': a['kind'], 'entry_role': a.get('entry_role') or ('client_message' if a['kind'] == 'message' else 'developer_entry' if a['kind'] == 'interview' else 'client_answer'),
                      'contributor': a.get('contributor') or ('Developer' if a.get('entry_role') == 'developer_entry' or a['kind'] == 'interview' else 'Client'),
                      'question': a.get('question') or '',
-                     't': time.strftime('%d %b %H:%M UTC', time.gmtime(a['created']))}
+                     't': ist(a['created'])}
                     for a in sources.values() if a['kind'] != 'message']
-        links = [{'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
+        links = [{'submitted': l['submitted'] and ist(l['submitted']), 'reply': json.loads(l['reply'] or '[]'), 'id': l['id'], 'expires': l['expires'], 'revoked': bool(l['revoked']), 'expired': l['expires'] < time.time(),
                   'count': len(json.loads(l['questions']))}
                  for l in store.all('SELECT * FROM client_links WHERE project_id=? ORDER BY id DESC', pid)]
         alerts = checks.feasibility(accepted, st_obj.get('est'))
@@ -1112,6 +1122,8 @@ def create_app(db=None):
             if add_findings(pid, aid, 'link', 'client', [found], origin_type='client_answer', contributor='Client (via link)') and q.get('ref') and found['kind'] == 'requirement':
                 store.run('UPDATE queue_items SET ref=? WHERE project_id=? AND answer_id=?', q['ref'], pid, aid)
             store.log(pid, 'Client Link Answer received', next_=a[:80], src='Client Link Answer', status='Awaiting review')
+        store.run('UPDATE client_links SET submitted=?,reply=? WHERE id=?', time.time(),
+                  json.dumps([{'slot': q['slot'], 'text': got[0]} for q, got in zip(qs, parsed) if got]), link['id'])
         return jsonify(ok=True)
 
     def read_answer(q, a):
@@ -1145,7 +1157,7 @@ def create_app(db=None):
 
     # ---------- proof trail and sign-off ----------
     def utc(t):
-        return time.strftime('%d %b %Y %H:%M UTC', time.gmtime(t)) if t else 'not recorded'
+        return ist(t) if t else 'not recorded'
 
     def trail(pid, accepted):
         sources = {a['id']: a for a in store.all('SELECT * FROM answers WHERE project_id=?', pid)}
@@ -1235,7 +1247,11 @@ def create_app(db=None):
             abort(400, 'Mark every line Yes or No. Comments are limited to 1000 characters.')
         done = [dict(l, ok=a['ok'], comment=checks.clean(a.get('comment'), 1000)) for l, a in zip(lines, got)]
         now = time.time()
-        rec_obj = {'date': utc(now), 'lines': done, 'open': json.loads(s['open'])}
+        opened, notes = json.loads(s['open']), d.get('open_notes') or []
+        notes = [checks.clean(n, 1000) if isinstance(n, str) else '' for n in notes][:len(opened)] if isinstance(notes, list) else []
+        notes += [''] * (len(opened) - len(notes))
+        rec_obj = {'date': utc(now), 'lines': done,
+                   'open': [f'{o} — Client wrote: {n}' if n else f'{o} — Not agreed' for o, n in zip(opened, notes)]}
         if signer_name:
             rec_obj['signer_name'] = signer_name
         if signer_email:
@@ -1243,6 +1259,17 @@ def create_app(db=None):
         record = json.dumps(rec_obj)
         if not store.run('UPDATE signoffs SET signed=?,record=? WHERE id=? AND signed IS NULL AND revoked=0', now, record, s['id']):
             abort(409, 'This sign-off was already submitted.')
+        names = checks.SLOT_NAMES.items() if isinstance(checks.SLOT_NAMES, dict) else enumerate(checks.SLOT_NAMES)
+        names = list(names)
+        for label, note in zip(opened, notes):
+            if not note:
+                continue
+            word = label.lower()
+            slot = 14 if 'quick' in word else 5 if 'modern' in word else next((k for k, v in names if label.startswith(v)), 4)
+            aid = store.insert('answers', project_id=pid, kind='link', question=label, qid='', text=note, created=now,
+                               contributor=signer_name or 'Client', entry_role='client_answer')
+            add_findings(pid, aid, 'link', 'client', [checks.finding('requirement', slot, f'signnote:{aid}', f'{label}: {note}'[:400], note)],
+                         origin_type='client_answer', contributor=signer_name or 'Client')
         for l in done:
             if l['ok']:
                 continue
