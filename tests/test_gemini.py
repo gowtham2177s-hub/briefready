@@ -83,7 +83,7 @@ class GeminiIntegrationTests(Base):
                              candidates=[{'slot': 4, 'label': 'Feature: contact form', 'quote': 'contact form', 'cls': 'C'}]).get_json()
         self.assertEqual(r2['note'], 'Rule-based (Gemini unavailable)')
         self.assertEqual(r2['ai_error']['code'], 'server_error')
-        self.assertFalse(r2['gemini_status']['connected'])
+        self.assertTrue(r2['gemini_status']['connected'])  # busy server keeps the connection
         self.assertEqual(len(r2['project']['accepted']), 1)  # approved data preserved
 
         # Subsequent success automatically restores Gemini status

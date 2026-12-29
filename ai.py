@@ -127,8 +127,10 @@ def _mark_success(latency_ms=None):
 
 def _mark_failure(code, message, retryable=False):
     _sync_env()
+    # A busy server, timeout, limit or one bad reply must not disconnect a working setup.
+    # Only a rejected key, unknown model or missing settings does that.
     _STATE.update(
-        connected=False,
+        connected=_STATE['connected'] and code not in ('invalid_key', 'invalid_model', 'not_configured'),
         verified=True,
         error={'code': code, 'message': sanitize_text(message), 'retryable': bool(retryable)},
         checked_at=_utc_now(),
