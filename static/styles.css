@@ -1390,3 +1390,27 @@ details.sb-tools > summary:hover { background: var(--bg-hover); color: var(--tex
   .pdf-sheet { box-shadow: none !important; border: none !important; padding: 0 !important; max-width: 100% !important; }
   [contenteditable] { border: none !important; background: transparent !important; padding: 0 !important; }
 }
+
+/* Phones only. Laptop and tablet layouts are untouched. */
+@media (max-width: 600px) {
+  .app-shell { height: 100vh; height: 100dvh; }
+  .sidebar { height: 100vh; height: 100dvh; }
+  .app-shell .sidebar { width: min(84vw, 300px); min-width: 0; }
+  .topbar { padding: 0 6px; gap: 4px; }
+  .topbar #pren, .topbar #pdel, .topbar #themeBtn { display: none; }
+  .topbar #testGeminiBtn:not([hidden]) { display: inline-flex; font-size: 12px; padding: 5px 10px; }
+  select.top-select { max-width: 36vw; }
+  .topbar .icon-btn, .topbar .pill-btn { flex-shrink: 0; }
+  #testGeminiBtn { white-space: nowrap; }
+  .main-scroll { padding: 10px 10px 80px; }
+  h1 { font-size: 18px; }
+  h2 { font-size: 16px; }
+  .req-counters { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .req-counters > * { padding: 8px; min-width: 0; font-size: 11px; }
+  input, select, textarea { font-size: 16px; }
+  textarea { max-width: 100%; }
+  button { min-height: 36px; }
+  .row { flex-wrap: wrap; }
+  .app-shell.right-open .right-pane { width: 100vw; height: 100vh; height: 100dvh; }
+  .right-pane header, .right-pane [role="tablist"] { flex-wrap: wrap; height: auto; row-gap: 4px; }
+}
